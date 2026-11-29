@@ -344,9 +344,9 @@ fn spawned_server_ignores_inherited_pane_env() {
     );
     assert_eq!(value["result"]["workspaces"], serde_json::json!([]));
     let app_dir = if cfg!(debug_assertions) {
-        "herdr-dev"
+        "vimeflow-dev"
     } else {
-        "herdr"
+        "vimeflow"
     };
     assert!(!config_home.join(app_dir).join("sessions").exists());
 
@@ -364,7 +364,7 @@ fn server_reload_agent_manifests_reports_runtime_override() {
     let child = spawn_herdr(&config_home, &runtime_dir, &socket_path);
     wait_for_socket(&socket_path, Duration::from_secs(5));
 
-    let override_dir = config_home.join("herdr-dev").join("agent-detection");
+    let override_dir = config_home.join("vimeflow-dev").join("agent-detection");
     fs::create_dir_all(&override_dir).unwrap();
     let override_path = override_dir.join("codex.toml");
     fs::write(
