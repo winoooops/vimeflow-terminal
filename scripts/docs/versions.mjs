@@ -121,6 +121,10 @@ export async function backfillVersions() {
 
 export async function checkVersions() {
   const manifest = await readManifest();
+  if (manifest.current === null && manifest.versions.length === 0) {
+    process.stdout.write('no published documentation versions; skipping validation\n');
+    return;
+  }
   if (
     manifest.schema_version !== 1 ||
     typeof manifest.current !== 'string' ||
