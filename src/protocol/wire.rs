@@ -725,6 +725,7 @@ impl Clone for CellData {
 }
 
 impl CellData {
+    #[allow(deprecated)]
     pub(crate) fn from_ratatui_cell(cell: &ratatui::buffer::Cell) -> Self {
         Self {
             symbol: cell.symbol().to_owned(),
@@ -866,6 +867,7 @@ impl FrameData {
     /// Reconstructs a ratatui `Buffer` from this frame data.
     ///
     /// Returns `None` if the cells vector length doesn't match `width * height`.
+    #[allow(deprecated)]
     pub(crate) fn to_ratatui_buffer(&self) -> Option<ratatui::buffer::Buffer> {
         let expected = (self.width as usize) * (self.height as usize);
         if self.cells.len() != expected {
