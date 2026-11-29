@@ -57,6 +57,12 @@ jobs:
         with:
           tool: cargo-nextest
 
+      - name: Install tools (Windows)
+        if: matrix.kind == 'windows'
+        uses: taiki-e/install-action@fd2f5e3d644b484055ebf4268f474c565f148f25 # v2.81.9
+        with:
+          tool: just,cargo-nextest
+
       - name: Install Zig
         uses: vercel-labs/setup-zig@83c1594f26b86da8a9a8ddd9b5ee5f3af0f96943 # v1.0.2
         with:
