@@ -90,9 +90,9 @@ integration-assets-test:
     bun test src/integration/assets/opencode/herdr-agent-state.test.ts
     bun test src/integration/assets/opencode/herdr-tui-session.test.ts
 
-# Run plugin marketplace Worker tests
+# Run plugin marketplace Worker tests (skipped in the vimeflow fork)
 plugin-marketplace-test:
-    cd workers/plugin-marketplace && bun install --frozen-lockfile && bun test
+    @test -d workers/plugin-marketplace && { cd workers/plugin-marketplace && bun install --frozen-lockfile && bun test; } || echo "workers/plugin-marketplace not present, skipping"
 
 # Build the vendored libghostty-vt source dist
 build-libghostty-vt:

@@ -754,7 +754,8 @@ fn current_checkout_root() -> &'static Path {
 }
 
 fn is_test_herdr_binary(path: &Path) -> bool {
-    path.ends_with("target/debug/herdr") && path.starts_with(current_checkout_root())
+    (path.ends_with("target/debug/vimeflow") || path.ends_with("target/debug/herdr"))
+        && path.starts_with(current_checkout_root())
 }
 
 extern "C" fn run_atexit_cleanup() {
