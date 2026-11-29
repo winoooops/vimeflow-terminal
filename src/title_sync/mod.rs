@@ -3,7 +3,7 @@ mod orchestration;
 mod policy;
 mod readers;
 
-pub(crate) use engine::{OwnershipMutation, ResolvedPane, TitleSyncEngine};
+pub(crate) use engine::{OwnershipMutation, ResolvedPane};
 pub(crate) use orchestration::{title_for_pane, ReaderPaths};
 pub(crate) use policy::{
     agent_identity, clear_ownership, has_agent_identity, read_ownership, rename_decision,

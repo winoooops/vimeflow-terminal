@@ -16,11 +16,15 @@ fn qodercli_hook_uses_vimeflow_and_preserves_session_routing() {
         std::env::join_paths(std::iter::once(base.clone()).chain(std::env::split_paths(&paths)))
             .unwrap();
 
+    let vimeflow_bin = base.join("vimeflow");
     let request = run_shell_hook_with_env(
         "src/integration/assets/qodercli/herdr-agent-state.sh",
         &["session"],
         r#"{"session_id":"qoder-session"}"#,
-        &[("PATH", path.to_str().unwrap())],
+        &[
+            ("PATH", path.to_str().unwrap()),
+            ("HERDR_BIN_PATH", vimeflow_bin.to_str().unwrap()),
+        ],
     )
     .expect("the fork binary should send the session report");
 
@@ -126,6 +130,7 @@ fn run_shell_hook_with_env(
         .env("HERDR_SOCKET_PATH", &socket_path)
         .env("HERDR_PANE_ID", "p_test")
         .env_remove("CODEX_THREAD_ID")
+        .env_remove("CURSOR_VERSION")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -190,6 +195,31 @@ fn claude_hook_reports_session_id_from_stdin() {
     assert_eq!(request["method"], "pane.report_agent_session");
     assert_eq!(request["params"]["agent_session_id"], "claude-session");
     assert!(request["params"].get("state").is_none());
+}
+
+#[test]
+fn claude_hook_ignores_cursor_compatibility_payloads() {
+    assert!(run_claude_hook(
+        "session",
+        r#"{"hook_event_name":"sessionStart","session_id":"cursor-session"}"#,
+    )
+    .is_none());
+
+    assert!(run_claude_hook(
+        "session",
+        r#"{"hook_event_name":"SessionStart","session_id":"cursor-session","cursor_version":"2026.08.11-e8db854"}"#,
+    )
+    .is_none());
+
+    for cursor_version in ["2026.08.11-e8db854", ""] {
+        assert!(run_shell_hook_with_env(
+            "src/integration/assets/claude/herdr-agent-state.sh",
+            &["session"],
+            r#"{"hook_event_name":"SessionStart","session_id":"cursor-session"}"#,
+            &[("CURSOR_VERSION", cursor_version)],
+        )
+        .is_none());
+    }
 }
 
 #[test]
