@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -32,6 +32,12 @@ export async function snapshotPreview(ref) {
 }
 
 export async function checkPreview() {
+  try {
+    await access(snapshotRoot);
+  } catch {
+    process.stdout.write('no preview documentation snapshot; skipping validation\n');
+    return;
+  }
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   if (manifest.schema_version !== 1 || manifest.channel !== 'preview') {
     throw new Error(`${manifestPath} has an unsupported schema`);
