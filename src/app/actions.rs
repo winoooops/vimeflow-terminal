@@ -4209,9 +4209,8 @@ mod tests {
 
 impl AppState {
     pub(crate) fn set_island_panel_open(&mut self, open: bool) {
-        self.island_panel_open = open
-            && self.popup_pane.is_none()
-            && !self.island_records.is_empty();
+        self.island_panel_open =
+            open && self.popup_pane.is_none() && !self.island_records.is_empty();
         self.clamp_island_panel_selection();
     }
 

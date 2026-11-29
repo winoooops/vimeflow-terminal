@@ -62,7 +62,9 @@ fn worktree_list(args: &[String]) -> std::io::Result<i32> {
         }
     }
     if workspace_id.is_some() && cwd.is_some() {
-        eprintln!("usage: vimeflow worktree list [--workspace ID | --cwd PATH] [--trust-repository]");
+        eprintln!(
+            "usage: vimeflow worktree list [--workspace ID | --cwd PATH] [--trust-repository]"
+        );
         return Ok(2);
     }
 

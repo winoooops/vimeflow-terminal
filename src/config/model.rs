@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, num::{NonZeroU64, NonZeroUsize}};
+use std::{
+    collections::BTreeSet,
+    num::{NonZeroU64, NonZeroUsize},
+};
 
 use crossterm::event::KeyModifiers;
 use serde::{de, Deserialize, Deserializer, Serialize};

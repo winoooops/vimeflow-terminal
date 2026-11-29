@@ -13,6 +13,36 @@
       ]
     },
     {
+      "id": "agent_watcher",
+      "title": "Agent Watcher",
+      "keys": [
+        {
+          "key": "agent_watcher.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "Enable the embedded agent watcher daemon for detecting and monitoring AI coding agents."
+        }
+      ]
+    },
+    {
+      "id": "title_sync",
+      "title": "Title Sync",
+      "keys": [
+        {
+          "key": "title_sync.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "Automatically sync pane labels with agent session titles read from transcript files."
+        },
+        {
+          "key": "title_sync.interval_ms",
+          "type": "integer",
+          "default": "1000",
+          "description": "Polling interval in milliseconds for reading agent transcript files. Must be greater than zero."
+        }
+      ]
+    },
+    {
       "id": "server",
       "title": "Server",
       "keys": [
@@ -596,6 +626,18 @@
           "description": "Focus the currently visible notification target."
         },
         {
+          "key": "keys.island_panel_toggle",
+          "type": "keybinding",
+          "default": "\"prefix+i\"",
+          "description": "Toggle the island notification panel."
+        },
+        {
+          "key": "keys.focus_agents",
+          "type": "keybinding",
+          "default": "\"prefix+a\"",
+          "description": "Focus the agents sidebar."
+        },
+        {
           "key": "keys.previous_workspace",
           "type": "keybinding",
           "default": "unset",
@@ -970,12 +1012,6 @@
           "description": "Draw borders along the outside edge of the pane area. Disable with pane gaps disabled for tmux-style internal splitters without an outside frame."
         },
         {
-          "key": "ui.pane_outer_borders",
-          "type": "boolean",
-          "default": "true",
-          "description": "Draw borders along the outside edge of the pane area. Disable with pane gaps disabled for tmux-style internal splitters without an outside frame."
-        },
-        {
           "key": "ui.pane_scrollbars",
           "type": "boolean",
           "default": "true",
@@ -1053,6 +1089,45 @@
             "dots",
             "symbols"
           ]
+        },
+        {
+          "key": "ui.sidebar.agents_view",
+          "type": "enum",
+          "default": "\"cards\"",
+          "description": "Agent sidebar display mode.",
+          "values": [
+            "cards",
+            "legacy"
+          ]
+        },
+        {
+          "key": "ui.sidebar.agents_hide_idle",
+          "type": "boolean",
+          "default": "false",
+          "description": "Hide idle agents in the sidebar when using the cards view."
+        },
+        {
+          "key": "ui.sidebar.compact_rail_numbers",
+          "type": "boolean",
+          "default": "true",
+          "description": "Show position numbers on the compact sidebar rail."
+        },
+        {
+          "key": "ui.sidebar.compact_rail_leading",
+          "type": "enum",
+          "default": "unset",
+          "description": "Override the leading character on the compact sidebar rail.",
+          "values": [
+            "number",
+            "none",
+            "agent"
+          ]
+        },
+        {
+          "key": "ui.sidebar.compact_rail_marks",
+          "type": "table",
+          "default": "{}",
+          "description": "Custom two-character marks for agents on the compact sidebar rail keyed by canonical agent slug."
         },
         {
           "key": "ui.sidebar.agents.row_gap",

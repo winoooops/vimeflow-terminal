@@ -85,9 +85,7 @@ pub(crate) fn agent_panel_items_rect(
     has_scrollbar: bool,
 ) -> Rect {
     let mut body = agent_panel_body_rect(area, has_scrollbar);
-    if _app.agents_view == crate::config::AgentsViewConfig::Cards
-        && _app.agents_hide_idle
-    {
+    if _app.agents_view == crate::config::AgentsViewConfig::Cards && _app.agents_hide_idle {
         // Reserve a row for the hidden-idle-agents indicator when applicable.
         body.height = body.height.saturating_sub(1);
     }

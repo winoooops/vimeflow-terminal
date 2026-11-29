@@ -3,7 +3,6 @@ mod rules;
 
 pub use rules::SidebarTokenRule;
 
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
