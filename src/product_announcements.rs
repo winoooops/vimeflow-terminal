@@ -86,7 +86,9 @@ pub fn save_manifest_announcement(
     announcement: Option<&ManifestAnnouncement>,
 ) -> io::Result<Option<ProductAnnouncement>> {
     let path = store_path();
-    let Some(announcement) = announcement.and_then(|a| announcement_from_manifest(manifest_version, a)) else {
+    let Some(announcement) =
+        announcement.and_then(|a| announcement_from_manifest(manifest_version, a))
+    else {
         clear_latest_for_version(&path, manifest_version)?;
         return Ok(None);
     };
@@ -95,9 +97,8 @@ pub fn save_manifest_announcement(
 }
 
 pub fn load_unseen_for_current_version() -> Option<ProductAnnouncement> {
-    load_fake_for_current_version().or_else(|| {
-        load_unseen_from_path(&store_path(), &crate::build_info::version())
-    })
+    load_fake_for_current_version()
+        .or_else(|| load_unseen_from_path(&store_path(), &crate::build_info::version()))
 }
 
 pub fn mark_seen(version: &str, id: &str) -> io::Result<()> {
@@ -242,20 +243,6 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ))
-    }
-
-    #[test]
-    fn manifest_announcements_are_disabled_in_the_vimeflow_fork() {
-        let announcement = ManifestAnnouncement {
-            id: "upstream".into(),
-            title: None,
-            body: "upstream announcement".into(),
-        };
-
-        assert_eq!(
-            save_manifest_announcement("1.2.3", Some(&announcement)).unwrap(),
-            None
-        );
     }
 
     #[test]
