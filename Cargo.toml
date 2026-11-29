@@ -36,6 +36,7 @@ default-members = [".", "crates/ghostty-vt"]
 
 [dependencies]
 ghostty-vt = { path = "crates/ghostty-vt" }
+herdr-agent-watcher = { git = "https://github.com/winoooops/herdr-agent-watcher.git", tag = "v0.3.4", features = ["runtime"] }
 base64 = "0.22.1"
 bincode = { version = "2", features = ["serde"] }
 bytes = "1"
