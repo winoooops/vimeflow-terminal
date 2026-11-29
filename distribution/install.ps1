@@ -60,7 +60,7 @@ function Get-HerdrMigrationFallback {
 
     if (Test-IsJunction -Path $CurrentDir) {
         $target = [string](Get-Item -LiteralPath $CurrentDir -Force).Target
-        $candidate = Join-Path $target "herdr.exe"
+        $candidate = Join-Path $target "vimeflow.exe"
         if (Test-RegularFile -Path $candidate) {
             return $candidate
         }
@@ -78,14 +78,14 @@ function Get-HerdrExecutableKind {
     )
 
     if ([string]::IsNullOrWhiteSpace($Path) -or
-        -not [System.IO.Path]::GetFileName($Path).Equals("herdr.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
+        -not [System.IO.Path]::GetFileName($Path).Equals("vimeflow.exe", [System.StringComparison]::OrdinalIgnoreCase)) {
         return $null
     }
 
     try {
         $fullPath = [System.IO.Path]::GetFullPath($Path)
         foreach ($alias in @($CurrentDir, $VisibleBinDir)) {
-            $aliasHerdr = [System.IO.Path]::GetFullPath((Join-Path $alias "herdr.exe"))
+            $aliasHerdr = [System.IO.Path]::GetFullPath((Join-Path $alias "vimeflow.exe"))
             if ($fullPath.Equals($aliasHerdr, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return "alias"
             }
@@ -378,7 +378,7 @@ function Test-HerdrReleaseComplete {
     if (-not (Test-RegularDirectory -Path $ReleaseDir)) {
         return $false
     }
-    $herdrExe = Join-Path $ReleaseDir "herdr.exe"
+    $herdrExe = Join-Path $ReleaseDir "vimeflow.exe"
     if (-not (Test-RegularFile -Path $herdrExe)) {
         return $false
     }
@@ -615,7 +615,7 @@ function Move-LegacyHerdrBinDirectory {
         return $false
     }
 
-    if (($entries | Where-Object { $_.Name -ieq "herdr.exe" } | Select-Object -First 1) -eq $null) {
+    if (($entries | Where-Object { $_.Name -ieq "vimeflow.exe" } | Select-Object -First 1) -eq $null) {
         return $false
     }
 
@@ -844,12 +844,12 @@ try {
                 Expand-Archive -LiteralPath $downloadPath -DestinationPath $stagingDir
             } else {
                 New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
-                Copy-Item -LiteralPath $downloadPath -Destination (Join-Path $stagingDir "herdr.exe")
+                Copy-Item -LiteralPath $downloadPath -Destination (Join-Path $stagingDir "vimeflow.exe")
             }
             if (-not (Test-HerdrReleaseComplete -ReleaseDir $stagingDir -Format $asset.Format)) {
                 throw "Downloaded Herdr package is incomplete or failed ConPTY verification."
             }
-            $stagedHerdr = Join-Path $stagingDir "herdr.exe"
+            $stagedHerdr = Join-Path $stagingDir "vimeflow.exe"
             & $stagedHerdr --version *> $null
             if ($LASTEXITCODE -ne 0) {
                 throw "Downloaded Herdr command failed verification: $stagedHerdr --version"
@@ -870,7 +870,7 @@ try {
             }
         }
 
-        $releaseHerdr = Join-Path $releaseDir "herdr.exe"
+        $releaseHerdr = Join-Path $releaseDir "vimeflow.exe"
         & $releaseHerdr --version *> $null
         if ($LASTEXITCODE -ne 0) {
             throw "Installed Herdr command failed verification: $releaseHerdr --version"
@@ -921,7 +921,7 @@ $resolvedHerdrKind = Get-HerdrExecutableKind `
     -ReleasesDir $releasesDir `
     -CurrentDir $currentDir `
     -VisibleBinDir $visibleBinDir
-$releaseHerdr = Join-Path $releaseDir "herdr.exe"
+$releaseHerdr = Join-Path $releaseDir "vimeflow.exe"
 if ($resolvedHerdrKind -ne "release" -or
     -not [System.IO.Path]::GetFullPath($resolvedHerdr).Equals(
         [System.IO.Path]::GetFullPath($releaseHerdr),

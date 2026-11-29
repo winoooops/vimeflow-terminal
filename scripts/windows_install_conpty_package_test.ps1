@@ -263,13 +263,13 @@ try {
         -LocalPackageFormat "zip" `
         -LocalPackageIdentity "0.0.0-preview.local-package" `
         -LocalPackageSha256 $hash
-    if (-not (Test-Path -LiteralPath (Join-Path $localInstallDir "herdr.exe") -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $localInstallDir "vimeflow.exe") -PathType Leaf)) {
         throw "installer did not activate the verified local package"
     }
     $env:HERDR_HOME = $herdrHome
 
     $required = @(
-        "herdr.exe",
+        "vimeflow.exe",
         "conpty\herdr-conpty.json",
         "conpty\conpty.dll",
         "conpty\x64\OpenConsole.exe",
@@ -294,12 +294,12 @@ try {
     $pathWithoutHerdr = @(
         $env:Path.Split(";", [System.StringSplitOptions]::RemoveEmptyEntries) |
             Where-Object {
-                -not (Test-Path -LiteralPath (Join-Path $_ "herdr.exe") -PathType Leaf) -and
-                -not (Test-Path -LiteralPath (Join-Path $_ "herdr.cmd") -PathType Leaf)
+                -not (Test-Path -LiteralPath (Join-Path $_ "vimeflow.exe") -PathType Leaf) -and
+                -not (Test-Path -LiteralPath (Join-Path $_ "vimeflow.cmd") -PathType Leaf)
             }
     ) -join ";"
     $env:Path = $pathWithoutHerdr
-    if ($null -ne (Get-Command herdr -ErrorAction SilentlyContinue)) {
+    if ($null -ne (Get-Command vimeflow -ErrorAction SilentlyContinue)) {
         throw "test PATH still resolves Herdr before current-junction migration discovery"
     }
     $oldConfigPath = $env:HERDR_CONFIG_PATH
@@ -344,7 +344,7 @@ try {
     if (-not $downloadFailed) {
         throw "installer repair unexpectedly accepted a missing archive"
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $releaseDir.FullName "herdr.exe") -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $releaseDir.FullName "vimeflow.exe") -PathType Leaf)) {
         throw "failed repair removed the existing release"
     }
 
@@ -438,14 +438,14 @@ try {
         if (-not $swapFailed) {
             throw "installer unexpectedly activated a release with a locked staged file"
         }
-        if (-not (Test-Path -LiteralPath (Join-Path $releaseDir.FullName "herdr.exe") -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $releaseDir.FullName "vimeflow.exe") -PathType Leaf)) {
             throw "failed activation did not restore the prior release"
         }
         if (@(Get-ChildItem -LiteralPath $releasesDir -Force -Directory -Filter ".backup.$($releaseDir.Name).*").Count -ne 0) {
             throw "failed activation stranded a release backup"
         }
         foreach ($junction in @($installDir, (Join-Path $herdrHome "packages\standalone\current"))) {
-            if (-not (Test-Path -LiteralPath (Join-Path $junction "herdr.exe") -PathType Leaf)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $junction "vimeflow.exe") -PathType Leaf)) {
                 throw "failed activation left an invalid installer junction at $junction"
             }
         }
@@ -545,14 +545,14 @@ try {
         -not $pathDirectory.FullName.Equals($stableReleaseDir.FullName, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "installer PATH does not start with the active concrete release directory"
     }
-    $resolvedHerdr = Get-Command herdr -CommandType Application -ErrorAction Stop
+    $resolvedHerdr = Get-Command vimeflow -CommandType Application -ErrorAction Stop
     if (-not $resolvedHerdr.Source.Equals(
-        (Join-Path $stableReleaseDir.FullName "herdr.exe"),
+        (Join-Path $stableReleaseDir.FullName "vimeflow.exe"),
         [System.StringComparison]::OrdinalIgnoreCase
     )) {
         throw "installed command does not resolve through the active concrete release"
     }
-    & herdr --version *> $null
+    & vimeflow --version *> $null
     if ($LASTEXITCODE -ne 0) {
         throw "installed command failed from the concrete release PATH entry"
     }
