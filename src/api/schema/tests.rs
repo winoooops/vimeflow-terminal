@@ -5,8 +5,10 @@ use super::*;
 fn sort_json_keys(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => {
-            let sorted: BTreeMap<String, serde_json::Value> =
-                map.iter().map(|(k, v)| (k.clone(), sort_json_keys(v))).collect();
+            let sorted: BTreeMap<String, serde_json::Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), sort_json_keys(v)))
+                .collect();
             serde_json::Value::Object(sorted.into_iter().collect())
         }
         serde_json::Value::Array(arr) => {
@@ -216,7 +218,10 @@ fn generated_protocol_schema_artifact_is_current() {
     });
     let expected_sorted = {
         let val: serde_json::Value = serde_json::from_str(&expected).unwrap();
-        format!("{}\n", serde_json::to_string_pretty(&sort_json_keys(&val)).unwrap())
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&sort_json_keys(&val)).unwrap()
+        )
     };
     assert_eq!(
         expected_sorted, actual,
