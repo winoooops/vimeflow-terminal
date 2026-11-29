@@ -5,6 +5,7 @@ mod lease;
 mod model;
 pub(crate) mod mouse;
 mod parse;
+pub(crate) mod trace;
 
 #[allow(unused_imports)]
 pub use encode::{
