@@ -16,11 +16,15 @@ fn qodercli_hook_uses_vimeflow_and_preserves_session_routing() {
         std::env::join_paths(std::iter::once(base.clone()).chain(std::env::split_paths(&paths)))
             .unwrap();
 
+    let vimeflow_bin = base.join("vimeflow");
     let request = run_shell_hook_with_env(
         "src/integration/assets/qodercli/herdr-agent-state.sh",
         &["session"],
         r#"{"session_id":"qoder-session"}"#,
-        &[("PATH", path.to_str().unwrap())],
+        &[
+            ("PATH", path.to_str().unwrap()),
+            ("HERDR_BIN_PATH", vimeflow_bin.to_str().unwrap()),
+        ],
     )
     .expect("the fork binary should send the session report");
 

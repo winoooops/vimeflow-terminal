@@ -44,5 +44,5 @@ if ($Mode -eq "lint") {
     return
 }
 
-Invoke-Checked just @("test")
+Invoke-Checked cargo @("test", "--locked")
 Invoke-Checked cargo @("build", "--locked")
