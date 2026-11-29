@@ -59,6 +59,7 @@ mod terminal_effects;
 mod terminal_modes;
 mod terminal_notify;
 mod terminal_theme;
+#[allow(dead_code)]
 mod title_sync;
 mod ui;
 mod update;

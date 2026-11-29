@@ -31,6 +31,7 @@ pub(crate) use self::scrollbar::{
     scrollbar_offset_from_drag_row, scrollbar_offset_from_row, scrollbar_thumb,
     scrollbar_thumb_grab_offset,
 };
+#[allow(unused_imports)]
 pub(crate) use self::sidebar::{
     agent_panel_entries_from, agent_panel_items_rect, expanded_sidebar_sections,
     resolved_token_spans, sidebar_agent_rows, sidebar_section_divider_rect, sidebar_space_rows,

@@ -28,6 +28,7 @@ mod tab_bar_status;
 mod terminal_targets;
 mod terminal_titles;
 mod theme_sync;
+#[allow(dead_code)]
 mod title_sync;
 mod window_title;
 mod worktrees;

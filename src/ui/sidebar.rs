@@ -66,8 +66,10 @@ pub(crate) fn expanded_sidebar_sections(area: Rect, split_ratio: f32) -> (Rect, 
     )
 }
 
+#[allow(dead_code)]
 const AGENT_PANEL_HEADER_ROWS: u16 = 3;
 
+#[allow(dead_code)]
 pub(crate) fn agent_panel_body_rect(area: Rect, has_scrollbar: bool) -> Rect {
     if area.width == 0 || area.height <= AGENT_PANEL_HEADER_ROWS {
         return Rect::default();
@@ -79,6 +81,7 @@ pub(crate) fn agent_panel_body_rect(area: Rect, has_scrollbar: bool) -> Rect {
     Rect::new(area.x, body_y, body_width, body_height)
 }
 
+#[allow(dead_code)]
 pub(crate) fn agent_panel_items_rect(
     _app: &crate::app::state::AppState,
     area: Rect,

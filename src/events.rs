@@ -55,6 +55,7 @@ pub struct WorktreeRemoveResult {
 /// An event from a background task to the main loop.
 #[derive(Debug)]
 pub enum AppEvent {
+    #[allow(dead_code)]
     TitleSyncResolved {
         generation: u64,
         panes: Vec<crate::title_sync::ResolvedPane>,
@@ -179,5 +180,6 @@ pub enum AppEvent {
     WorktreeRemoveFinished(Box<WorktreeRemoveResult>),
     /// Prefix input-source synchronization event used by the island panel
     /// and the monolithic client path.
+    #[allow(dead_code)]
     PrefixInputSource { active: bool },
 }

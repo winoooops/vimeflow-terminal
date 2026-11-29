@@ -162,15 +162,11 @@ impl App {
         };
         tab.set_custom_name(params.label.clone());
         crate::logging::tab_renamed(&workspace_id, &tab_id);
-        if self.state.active == Some(ws_idx) {
-            if self.state.island.display == crate::config::IslandDisplayConfig::Labels
-                || self.state.island.active_title
-            {
-                // A renamed label changes the animated endpoint geometry while
-                // the in-flight springs still target pre-rename widths; snap
-                // instead of settling against obsolete targets.
-                self.clear_island_animation();
-            }
+        if self.state.active == Some(ws_idx)
+            && (self.state.island.display == crate::config::IslandDisplayConfig::Labels
+                || self.state.island.active_title)
+        {
+            self.clear_island_animation();
         }
         self.schedule_session_save();
         self.emit_event(EventEnvelope {
