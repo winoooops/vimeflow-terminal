@@ -421,6 +421,8 @@ impl PaneTerminal {
 
     #[cfg(any(unix, test))]
     pub fn input_state(&self) -> Option<InputState> {
+        #[cfg(test)]
+        super::AGGREGATE_INPUT_STATE_READS.set(super::AGGREGATE_INPUT_STATE_READS.get() + 1);
         self.ghostty.input_state()
     }
 

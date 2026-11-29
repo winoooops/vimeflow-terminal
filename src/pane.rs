@@ -52,16 +52,20 @@ pub use self::{
     terminal::{ScrollMetrics, TerminalCursorState},
 };
 
-/// Stub: aggregate input state read tracking was removed in the client-rendered
-/// shell architecture.  Tests that relied on it compile but assert trivially.
 #[cfg(test)]
-pub fn aggregate_input_state_reads() -> usize {
-    0
+thread_local! {
+    static AGGREGATE_INPUT_STATE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Stub: see [`aggregate_input_state_reads`].
 #[cfg(test)]
-pub fn reset_aggregate_input_state_reads() {}
+pub fn reset_aggregate_input_state_reads() {
+    AGGREGATE_INPUT_STATE_READS.set(0);
+}
+
+#[cfg(test)]
+pub fn aggregate_input_state_reads() -> usize {
+    AGGREGATE_INPUT_STATE_READS.get()
+}
 
 const RELEASE_REACQUIRE_SUPPRESSION: std::time::Duration = std::time::Duration::from_secs(1);
 const TERMINAL_COMPRESSION_IDLE: std::time::Duration = std::time::Duration::from_millis(250);

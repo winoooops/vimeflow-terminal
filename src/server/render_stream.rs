@@ -663,6 +663,7 @@ mod render_scale_benchmark {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test(flavor = "current_thread")]
     async fn aggregate_input_state_counter_records_reads() {
         let runtime = TerminalRuntime::test_with_screen_bytes(80, 24, b"");
