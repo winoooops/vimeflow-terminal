@@ -82,14 +82,22 @@ pub fn store_path() -> PathBuf {
 }
 
 pub fn save_manifest_announcement(
-    _manifest_version: &str,
-    _announcement: Option<&ManifestAnnouncement>,
+    manifest_version: &str,
+    announcement: Option<&ManifestAnnouncement>,
 ) -> io::Result<Option<ProductAnnouncement>> {
-    Ok(None)
+    let path = store_path();
+    let Some(announcement) = announcement.and_then(|a| announcement_from_manifest(manifest_version, a)) else {
+        clear_latest_for_version(&path, manifest_version)?;
+        return Ok(None);
+    };
+    save_latest_to_path(&path, announcement.clone())?;
+    Ok(Some(announcement))
 }
 
 pub fn load_unseen_for_current_version() -> Option<ProductAnnouncement> {
-    load_fake_for_current_version()
+    load_fake_for_current_version().or_else(|| {
+        load_unseen_from_path(&store_path(), &crate::build_info::version())
+    })
 }
 
 pub fn mark_seen(version: &str, id: &str) -> io::Result<()> {

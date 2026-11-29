@@ -560,7 +560,7 @@ fn parse_pane_input_args(
     env_pane_id: Option<&str>,
 ) -> Result<PaneInputSetParams, String> {
     const USAGE: &str =
-        "usage: vimeflow pane input [<pane_id>|--pane ID|--current] --right-click herdr|pane";
+        "usage: vimeflow pane input [<pane_id>|--pane ID|--current] --right-click vimeflow|pane";
 
     let args = super::expand_equals_args(args, &["--pane", "--right-click"]);
     let mut pane_id = None;
@@ -615,7 +615,7 @@ fn parse_pane_input_args(
 
 fn parse_right_click_target(value: &str) -> Result<PaneRightClickTarget, String> {
     match value {
-        "herdr" => Ok(PaneRightClickTarget::Herdr),
+        "vimeflow" => Ok(PaneRightClickTarget::Herdr),
         "pane" => Ok(PaneRightClickTarget::Pane),
         _ => Err(format!("invalid right-click target: {value}")),
     }
@@ -731,7 +731,7 @@ fn parse_pane_split_args(
 
     let Some(direction) = direction else {
         return Err(
-            "usage: vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click herdr|pane] [--focus] [--no-focus]"
+            "usage: vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click vimeflow|pane] [--focus] [--no-focus]"
                 .into(),
         );
     };
@@ -1685,9 +1685,9 @@ fn print_pane_help() {
     eprintln!("  vimeflow pane zoom [<pane_id>|--pane ID|--current] [--toggle|--on|--off]");
     eprintln!("  vimeflow pane rename <pane_id> <label>|--clear");
     eprintln!("  vimeflow pane read <pane_id> [--source visible|recent|recent-unwrapped] [--lines N] [--format text|ansi] [--ansi]");
-    eprintln!("  vimeflow pane input [<pane_id>|--pane ID|--current] --right-click herdr|pane");
+    eprintln!("  vimeflow pane input [<pane_id>|--pane ID|--current] --right-click vimeflow|pane");
     eprintln!(
-        "  vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click herdr|pane] [--focus] [--no-focus]"
+        "  vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click vimeflow|pane] [--focus] [--no-focus]"
     );
     eprintln!("  vimeflow pane swap --direction left|right|up|down [--pane ID|--current]");
     eprintln!("  vimeflow pane swap --source-pane ID --target-pane ID");
