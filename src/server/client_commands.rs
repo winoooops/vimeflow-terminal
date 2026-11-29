@@ -211,6 +211,22 @@ mod tests {
         }
     }
 
+    fn sort_json_keys(value: &serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let sorted: BTreeMap<String, serde_json::Value> = map
+                    .iter()
+                    .map(|(k, v)| (k.clone(), sort_json_keys(v)))
+                    .collect();
+                serde_json::Value::Object(sorted.into_iter().collect())
+            }
+            serde_json::Value::Array(arr) => {
+                serde_json::Value::Array(arr.iter().map(sort_json_keys).collect())
+            }
+            other => other.clone(),
+        }
+    }
+
     fn normalized_wire_schema(value: &serde_json::Value) -> serde_json::Value {
         match value {
             serde_json::Value::Object(object) => serde_json::Value::Object(
@@ -269,10 +285,10 @@ mod tests {
                 collect_schema_refs(definition, &mut referenced_names);
                 selected_definitions.insert(name, normalized_wire_schema(definition));
             }
-            let shape = serde_json::json!({
+            let shape = sort_json_keys(&serde_json::json!({
                 "request": normalized_wire_schema(branch),
                 "definitions": selected_definitions,
-            });
+            }));
             let bytes = serde_json::to_vec(&shape).expect("method shape json");
             digests.insert(method.to_string(), format!("{:x}", Sha256::digest(bytes)));
         }
