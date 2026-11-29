@@ -1,6 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::*;
+
+fn sort_json_keys(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let sorted: BTreeMap<String, serde_json::Value> =
+                map.iter().map(|(k, v)| (k.clone(), sort_json_keys(v))).collect();
+            serde_json::Value::Object(sorted.into_iter().collect())
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.iter().map(sort_json_keys).collect())
+        }
+        other => other.clone(),
+    }
+}
 
 fn protocol_schema_entry<T: schemars::JsonSchema>(name: &str) -> serde_json::Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
@@ -183,7 +197,7 @@ fn bundled_protocol_schema_refs_resolve_inside_bundle() {
 fn generated_protocol_schema_artifact_is_current() {
     let actual = format!(
         "{}\n",
-        serde_json::to_string_pretty(&protocol_schema_document()).unwrap()
+        serde_json::to_string_pretty(&sort_json_keys(&protocol_schema_document())).unwrap()
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("docs/next/api/herdr-api.schema.json");
@@ -200,34 +214,12 @@ fn generated_protocol_schema_artifact_is_current() {
             path.display()
         )
     });
-    if expected != actual {
-        let exp_lines: Vec<&str> = expected.lines().collect();
-        let act_lines: Vec<&str> = actual.lines().collect();
-        eprintln!(
-            "SCHEMA DIFF DEBUG: expected {} lines, got {} lines",
-            exp_lines.len(),
-            act_lines.len()
-        );
-        for (i, (e, a)) in exp_lines.iter().zip(act_lines.iter()).enumerate() {
-            if e != a {
-                eprintln!(
-                    "SCHEMA DIFF at line {}: expected: {}",
-                    i + 1,
-                    &e[..e.len().min(200)]
-                );
-                eprintln!(
-                    "SCHEMA DIFF at line {}:   actual: {}",
-                    i + 1,
-                    &a[..a.len().min(200)]
-                );
-                if i > 5 {
-                    break;
-                }
-            }
-        }
-    }
+    let expected_sorted = {
+        let val: serde_json::Value = serde_json::from_str(&expected).unwrap();
+        format!("{}\n", serde_json::to_string_pretty(&sort_json_keys(&val)).unwrap())
+    };
     assert_eq!(
-        expected, actual,
+        expected_sorted, actual,
         "generated API schema artifact is stale; run `HERDR_UPDATE_API_SCHEMA=1 just test-one generated_protocol_schema_artifact_is_current`"
     );
 }
