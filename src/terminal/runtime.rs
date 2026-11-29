@@ -454,6 +454,7 @@ impl TerminalRuntime {
     }
 
     #[cfg(any(unix, test))]
+    #[allow(dead_code)]
     pub fn input_state(&self) -> Option<crate::pane::InputState> {
         self.0.input_state()
     }
