@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 
 #[cfg(not(windows))]
+#[allow(unused_imports)]
 use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 #[cfg(any(not(windows), test))]
 const DISABLE_HOST_MOUSE_REPORTING_SEQUENCE: &[u8] =

@@ -1043,7 +1043,6 @@ impl App {
             if let Some(runtime) = self.terminal_runtimes.get(&popup.terminal_id) {
                 let _ = runtime.try_send_bytes(bytes::Bytes::copy_from_slice(text.as_bytes()));
             }
-            return;
         }
     }
 }

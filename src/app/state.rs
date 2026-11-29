@@ -677,6 +677,7 @@ impl Palette {
 }
 
 /// Geometry for the server-rendered active-tab pane surface.
+#[allow(dead_code)]
 pub struct ViewState {
     pub terminal_area: Rect,
     pub pane_infos: Vec<PaneInfo>,
@@ -800,6 +801,7 @@ pub(crate) struct PaneFocusTarget {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum IslandReason {
     TurnComplete,
     Blocked,
@@ -821,12 +823,14 @@ pub(crate) struct IslandRecord {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum IslandStage {
     Pill,
     Badge,
     Panel,
 }
 
+#[allow(dead_code)]
 pub(crate) fn validate_island_bell(mark: &str) -> String {
     match unicode_width::UnicodeWidthStr::width(mark) {
         1 => format!("{mark} "),
@@ -839,13 +843,19 @@ pub(crate) fn validate_island_bell(mark: &str) -> String {
 // Island animation spring physics
 // ---------------------------------------------------------------------------
 
+#[allow(dead_code)]
 pub(crate) const ISLAND_SPRING_STIFFNESS: f32 = 6_000.0;
+#[allow(dead_code)]
 const ISLAND_SPRING_DAMPING_RATIO: f32 = 1.0;
+#[allow(dead_code)]
 const ISLAND_SPRING_SUBSTEPS: usize = 4;
+#[allow(dead_code)]
 const ISLAND_SPRING_POSITION_EPSILON: f32 = 0.05;
+#[allow(dead_code)]
 const ISLAND_SPRING_VELOCITY_EPSILON: f32 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(dead_code)]
 pub(crate) struct IslandSpring {
     pub(crate) position: f32,
     pub(crate) velocity: f32,
@@ -853,6 +863,7 @@ pub(crate) struct IslandSpring {
     pub stiffness: f32,
 }
 
+#[allow(dead_code)]
 impl IslandSpring {
     pub(crate) const fn new(position: f32, target: f32) -> Self {
         Self {
@@ -885,6 +896,7 @@ impl IslandSpring {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(dead_code)]
 pub(crate) struct IslandAnim {
     pub(crate) from_tab: usize,
     pub(crate) to_tab: usize,
@@ -904,6 +916,7 @@ pub(crate) struct IslandAnim {
     pub(crate) capsule_total: IslandSpring,
 }
 
+#[allow(dead_code)]
 impl IslandAnim {
     pub(crate) fn is_settled(self) -> bool {
         self.outgoing_width.is_settled()
@@ -916,10 +929,12 @@ impl IslandAnim {
 // Menu list state (shared by island panel and other selection lists)
 // ---------------------------------------------------------------------------
 
+#[allow(dead_code)]
 pub struct MenuListState {
     pub highlighted: usize,
 }
 
+#[allow(dead_code)]
 impl MenuListState {
     pub fn new(highlighted: usize) -> Self {
         Self { highlighted }
@@ -944,6 +959,7 @@ pub enum TabBarStatusSegment {
     Text(Option<String>),
 }
 
+#[allow(dead_code)]
 pub struct AppState {
     pub terminals:
         std::collections::HashMap<crate::terminal::TerminalId, crate::terminal::TerminalState>,
