@@ -32,9 +32,9 @@ if ($installerExitCode -ne 0) {
     throw "The installer failed on Windows ARM64 with exit code $installerExitCode."
 }
 
-$installedHerdr = Join-Path $env:HERDR_INSTALL_DIR "vimeflow.exe"
+$installedHerdr = Join-Path $env:HERDR_INSTALL_DIR "herdr.exe"
 if (-not (Test-Path -LiteralPath $installedHerdr -PathType Leaf)) {
-    throw "The installer exited successfully without activating vimeflow.exe."
+    throw "The installer exited successfully without activating herdr.exe."
 }
 & $installedHerdr --version
 if ($LASTEXITCODE -ne 0) {

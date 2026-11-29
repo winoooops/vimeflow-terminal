@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use crate::config::{Keybinds, NewTerminalCwdConfig, SoundConfig, ToastConfig};
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::layout::Rect;
@@ -677,31 +676,15 @@ impl Palette {
 }
 
 /// Geometry for the server-rendered active-tab pane surface.
-#[allow(dead_code)]
 pub struct ViewState {
     pub terminal_area: Rect,
     pub pane_infos: Vec<PaneInfo>,
-    pub sidebar_rect: Rect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Navigate,
     Terminal,
-}
-
-impl Mode {
-    /// Whether keys in this mode are commands/navigation (an ASCII input
-    /// source is wanted) rather than free text.
-    pub(crate) fn wants_ascii_input(self) -> bool {
-        matches!(self, Mode::Navigate)
-    }
-}
-
-impl AppState {
-    pub(crate) fn wants_ascii_input(&self) -> bool {
-        self.mode.wants_ascii_input() || self.island_panel_open
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -741,7 +724,6 @@ pub struct ToastNotification {
     pub context: String,
     pub position: Option<crate::config::ToastHerdrPosition>,
     pub target: Option<ToastTarget>,
-    pub island_record_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -796,161 +778,6 @@ pub(crate) struct PaneFocusTarget {
     pub pane_id: PaneId,
 }
 
-// ---------------------------------------------------------------------------
-// Island notification types
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) enum IslandReason {
-    TurnComplete,
-    Blocked,
-}
-
-// The private v1 record keeps detected-agent identity for later reason styling.
-#[allow(dead_code)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct IslandRecord {
-    pub(crate) id: u64,
-    pub(crate) workspace_id: String,
-    pub(crate) tab_id: String,
-    pub(crate) pane_id: PaneId,
-    pub(crate) agent: Option<crate::detect::Agent>,
-    pub(crate) reason: IslandReason,
-    pub(crate) text: String,
-    pub(crate) at: std::time::SystemTime,
-    pub(crate) read: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub(crate) enum IslandStage {
-    Pill,
-    Badge,
-    Panel,
-}
-
-#[allow(dead_code)]
-pub(crate) fn validate_island_bell(mark: &str) -> String {
-    match unicode_width::UnicodeWidthStr::width(mark) {
-        1 => format!("{mark} "),
-        2 => mark.to_string(),
-        _ => "! ".to_string(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Island animation spring physics
-// ---------------------------------------------------------------------------
-
-#[allow(dead_code)]
-pub(crate) const ISLAND_SPRING_STIFFNESS: f32 = 6_000.0;
-#[allow(dead_code)]
-const ISLAND_SPRING_DAMPING_RATIO: f32 = 1.0;
-#[allow(dead_code)]
-const ISLAND_SPRING_SUBSTEPS: usize = 4;
-#[allow(dead_code)]
-const ISLAND_SPRING_POSITION_EPSILON: f32 = 0.05;
-#[allow(dead_code)]
-const ISLAND_SPRING_VELOCITY_EPSILON: f32 = 1.0;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
-pub(crate) struct IslandSpring {
-    pub(crate) position: f32,
-    pub(crate) velocity: f32,
-    pub target: f32,
-    pub stiffness: f32,
-}
-
-#[allow(dead_code)]
-impl IslandSpring {
-    pub(crate) const fn new(position: f32, target: f32) -> Self {
-        Self {
-            position,
-            velocity: 0.0,
-            target,
-            stiffness: ISLAND_SPRING_STIFFNESS,
-        }
-    }
-
-    pub(crate) fn retarget(&mut self, target: f32) {
-        self.target = target;
-    }
-
-    pub(crate) fn step(&mut self, dt: f32) {
-        let dt = dt / ISLAND_SPRING_SUBSTEPS as f32;
-        let damping = 2.0 * ISLAND_SPRING_DAMPING_RATIO * self.stiffness.sqrt();
-        for _ in 0..ISLAND_SPRING_SUBSTEPS {
-            let acceleration =
-                -self.stiffness * (self.position - self.target) - damping * self.velocity;
-            self.velocity += acceleration * dt;
-            self.position += self.velocity * dt;
-        }
-    }
-
-    pub(crate) fn is_settled(self) -> bool {
-        (self.position - self.target).abs() <= ISLAND_SPRING_POSITION_EPSILON
-            && self.velocity.abs() <= ISLAND_SPRING_VELOCITY_EPSILON
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
-pub(crate) struct IslandAnim {
-    pub(crate) from_tab: usize,
-    pub(crate) to_tab: usize,
-    /// Display mode the endpoints were computed in when the animation
-    /// started. A mid-flight geometry change to a different mode (e.g. a
-    /// resize forcing the labels-to-dots fallback) cuts the animated overlay
-    /// instead of flipping modes on screen.
-    pub(crate) display: crate::config::IslandDisplayConfig,
-    /// First tab index and marker count of the page the animation started on.
-    /// A resize that changes the page plan mid-flight (markers leaving the
-    /// page, the indicator appearing) cuts the animated overlay instead of
-    /// jumping the capsule.
-    pub(crate) page_start: usize,
-    pub(crate) page_len: usize,
-    pub(crate) outgoing_width: IslandSpring,
-    pub(crate) incoming_width: IslandSpring,
-    pub(crate) capsule_total: IslandSpring,
-}
-
-#[allow(dead_code)]
-impl IslandAnim {
-    pub(crate) fn is_settled(self) -> bool {
-        self.outgoing_width.is_settled()
-            && self.incoming_width.is_settled()
-            && self.capsule_total.is_settled()
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Menu list state (shared by island panel and other selection lists)
-// ---------------------------------------------------------------------------
-
-#[allow(dead_code)]
-pub struct MenuListState {
-    pub highlighted: usize,
-}
-
-#[allow(dead_code)]
-impl MenuListState {
-    pub fn new(highlighted: usize) -> Self {
-        Self { highlighted }
-    }
-
-    pub fn move_prev(&mut self) {
-        self.highlighted = self.highlighted.saturating_sub(1);
-    }
-
-    pub fn move_next(&mut self, item_count: usize) {
-        if item_count > 0 {
-            self.highlighted = (self.highlighted + 1).min(item_count - 1);
-        }
-    }
-}
-
 /// All application state — pure data, no channels or async runtime.
 /// Testable without PTYs or a tokio runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -959,7 +786,6 @@ pub enum TabBarStatusSegment {
     Text(Option<String>),
 }
 
-#[allow(dead_code)]
 pub struct AppState {
     pub terminals:
         std::collections::HashMap<crate::terminal::TerminalId, crate::terminal::TerminalState>,
@@ -990,17 +816,11 @@ pub struct AppState {
     pub config_diagnostic: Option<String>,
     pub toast: Option<ToastNotification>,
     pub pending_agent_notifications: std::collections::HashMap<PaneId, PendingAgentNotification>,
-    pub(crate) island_records: std::collections::VecDeque<IslandRecord>,
-    pub(crate) island_panel_open: bool,
-    pub(crate) island_panel_list: MenuListState,
-    pub(crate) next_island_record_id: u64,
-    pub island_anim: Option<IslandAnim>,
     /// Last reported focus state for the outer terminal hosting herdr.
     /// None means unsupported or not yet reported, which preserves active-pane suppression.
     pub outer_terminal_focus: Option<bool>,
     // Config
-    pub prefix_code: KeyCode,
-    pub prefix_mods: KeyModifiers,
+    pub prefix_keys: Vec<(KeyCode, KeyModifiers)>,
     /// Virtual terminal size (columns, rows) used when no client is attached.
     pub(crate) headless_size: (u16, u16),
     pub agent_panel_sort: AgentPanelSort,
@@ -1059,33 +879,20 @@ pub struct AppState {
     pub(crate) plugin_command_logs: Vec<crate::api::schema::PluginCommandLogInfo>,
     pub(crate) next_plugin_command_log_id: u64,
     pub(crate) plugin_commands_in_flight: usize,
-    pub agents_view: crate::config::AgentsViewConfig,
-    pub agents_hide_idle: bool,
     /// Resolved host terminal default colors for theming embedded panes.
     pub host_terminal_theme: TerminalTheme,
     /// Last known foreground host terminal cell size in pixels.
     pub(crate) host_cell_size: crate::kitty_graphics::HostCellSize,
     /// Set when a persisted session snapshot would change.
     pub session_dirty: bool,
-    /// Monotonic signal consumed by the coalesced native title-sync worker.
-    pub(crate) title_sync_generation: u64,
     /// Terminal runtimes that should be shut down by the app/runtime layer
     /// after state has detached their terminal metadata.
     pub(crate) terminal_runtime_shutdowns: Vec<crate::terminal::TerminalId>,
-    pub sidebar_section_split: f32,
-    pub tab_bar_style: crate::config::TabBarStyleConfig,
-    pub island: crate::config::IslandConfig,
-    pub switch_ascii_input_source_in_prefix: bool,
 }
 
 impl AppState {
     pub(crate) fn mark_session_dirty(&mut self) {
         self.session_dirty = true;
-        self.mark_title_sync_dirty();
-    }
-
-    pub(crate) fn mark_title_sync_dirty(&mut self) {
-        self.title_sync_generation = self.title_sync_generation.wrapping_add(1);
     }
 
     pub(crate) fn remove_alias_shadowed_by_new_pane(&mut self, pane_id: PaneId) {
@@ -1113,11 +920,27 @@ impl AppState {
             })
     }
 
-    pub fn estimate_pane_size(&self) -> (u16, u16) {
-        if let Some(info) = self.view.pane_infos.first() {
-            (info.rect.height, info.rect.width)
+    /// Rows and columns a pane being created at `placement` will have once its
+    /// tab is laid out, including tabs that are not on screen.
+    pub(crate) fn new_pane_size(&self, placement: crate::ui::NewPanePlacement) -> (u16, u16) {
+        crate::ui::new_pane_terminal_size(self, self.new_pane_area(), placement)
+    }
+
+    /// Rows and columns for every pane of a tab about to be built as `layout`,
+    /// in pane order.
+    pub(crate) fn new_layout_pane_sizes(
+        &self,
+        layout: &crate::layout::TileLayout,
+    ) -> Vec<(u16, u16)> {
+        crate::ui::new_layout_terminal_sizes(self, self.new_pane_area(), layout)
+    }
+
+    fn new_pane_area(&self) -> Rect {
+        let area = self.view.terminal_area;
+        if area.width == 0 || area.height == 0 {
+            Rect::new(0, 0, self.headless_size.0, self.headless_size.1)
         } else {
-            (self.headless_size.1, self.headless_size.0)
+            area
         }
     }
 
@@ -1229,7 +1052,6 @@ impl AppState {
             view: ViewState {
                 terminal_area: Rect::default(),
                 pane_infos: Vec::new(),
-                sidebar_rect: Rect::default(),
             },
             update_available: None,
             update_install_command: "herdr update".into(),
@@ -1238,14 +1060,8 @@ impl AppState {
             config_diagnostic: None,
             toast: None,
             pending_agent_notifications: std::collections::HashMap::new(),
-            island_records: std::collections::VecDeque::new(),
-            island_panel_open: false,
-            island_panel_list: MenuListState::new(0),
-            next_island_record_id: 0,
-            island_anim: None,
             outer_terminal_focus: None,
-            prefix_code: KeyCode::Char('b'),
-            prefix_mods: KeyModifiers::CONTROL,
+            prefix_keys: vec![(KeyCode::Char('b'), KeyModifiers::CONTROL)],
             headless_size: (
                 crate::config::DEFAULT_HEADLESS_COLS,
                 crate::config::DEFAULT_HEADLESS_ROWS,
@@ -1300,17 +1116,10 @@ impl AppState {
             plugin_command_logs: Vec::new(),
             next_plugin_command_log_id: 1,
             plugin_commands_in_flight: 0,
-            agents_view: crate::config::AgentsViewConfig::Cards,
-            agents_hide_idle: false,
             host_terminal_theme: TerminalTheme::default(),
             host_cell_size: crate::kitty_graphics::HostCellSize::default(),
             session_dirty: false,
-            title_sync_generation: 0,
             terminal_runtime_shutdowns: Vec::new(),
-            sidebar_section_split: 0.5,
-            tab_bar_style: crate::config::TabBarStyleConfig::default(),
-            island: crate::config::IslandConfig::default(),
-            switch_ascii_input_source_in_prefix: false,
         }
     }
 
@@ -1517,11 +1326,15 @@ mod tests {
     use crossterm::event::KeyEvent;
 
     #[test]
-    fn pane_size_estimate_uses_headless_size_before_first_view() {
+    fn new_pane_size_uses_headless_size_before_first_view() {
         let mut state = AppState::test_new();
         state.headless_size = (132, 41);
+        state.pane_scrollbars = false;
 
-        assert_eq!(state.estimate_pane_size(), (41, 132));
+        assert_eq!(
+            state.new_pane_size(crate::ui::NewPanePlacement::Alone),
+            (41, 132)
+        );
     }
 
     #[test]

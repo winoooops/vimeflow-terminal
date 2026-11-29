@@ -1,5 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
-
 use bytes::Bytes;
 
 use crate::api::schema::{
@@ -54,7 +52,18 @@ impl App {
             Ok(env) => env,
             Err((code, message)) => return encode_error(id, &code, message),
         };
-        let (rows, cols) = self.state.estimate_pane_size();
+        let direction = match params.direction {
+            crate::api::schema::SplitDirection::Right => ratatui::layout::Direction::Horizontal,
+            crate::api::schema::SplitDirection::Down => ratatui::layout::Direction::Vertical,
+        };
+        let (rows, cols) = self
+            .state
+            .new_pane_size(crate::ui::NewPanePlacement::Split {
+                ws_idx,
+                target: target_pane_id,
+                direction,
+                ratio: params.ratio.unwrap_or(0.5),
+            });
         let split_cwd = params.cwd.map(std::path::PathBuf::from).or_else(|| {
             let follow_cwd = self.launch_cwd_for_pane_in_workspace(ws_idx, target_pane_id);
             Some(self.resolve_new_terminal_cwd(follow_cwd))
@@ -66,10 +75,6 @@ impl App {
         let previous_focus = self.state.current_pane_focus_target();
         let Some(ws) = self.state.workspaces.get_mut(ws_idx) else {
             return encode_error(id, "pane_not_found", "pane not found");
-        };
-        let direction = match params.direction {
-            crate::api::schema::SplitDirection::Right => ratatui::layout::Direction::Horizontal,
-            crate::api::schema::SplitDirection::Down => ratatui::layout::Direction::Vertical,
         };
         let shell_config = crate::pane::PaneShellConfig::new(&default_shell, self.state.shell_mode);
         let split_result = match params.ratio {
@@ -167,6 +172,22 @@ impl App {
         };
 
         encode_success(id, ResponseResult::PaneInfo { pane })
+    }
+
+    pub(super) fn handle_pane_clear(&mut self, id: String, target: PaneTarget) -> String {
+        let Some((ws_idx, pane_id)) = self.parse_pane_id(&target.pane_id) else {
+            return pane_not_found(id, &target.pane_id);
+        };
+        let Some(runtime) =
+            self.state
+                .runtime_for_pane_in_workspace(&self.terminal_runtimes, ws_idx, pane_id)
+        else {
+            return pane_not_found(id, &target.pane_id);
+        };
+        match runtime.clear_screen() {
+            Ok(()) => encode_success(id, ResponseResult::Ok {}),
+            Err(err) => encode_error(id, "pane_clear_failed", err.to_string()),
+        }
     }
 
     pub(super) fn handle_pane_scroll(&mut self, id: String, params: PaneScrollParams) -> String {
@@ -924,10 +945,6 @@ impl App {
     }
 
     pub(super) fn handle_pane_move(&mut self, id: String, params: PaneMoveParams) -> String {
-        // Pane moves can reshape tab topology (tab close cascades, cross-
-        // workspace moves); clear any in-flight island animation up front
-        // (spec: clear on any topology change).
-        self.clear_island_animation();
         let PaneMoveParams {
             pane_id,
             destination,
@@ -1251,21 +1268,6 @@ impl App {
             }
         };
 
-        let target_workspace_id = self.public_workspace_id(target_ws_idx);
-        let Some(target_tab_id) = self.public_tab_id(target_ws_idx, target_tab_idx) else {
-            return encode_error(id, "pane_move_failed", "target tab disappeared");
-        };
-        for record in self
-            .state
-            .island_records
-            .iter_mut()
-            .filter(|record| record.pane_id == source_pane_id)
-        {
-            record.workspace_id.clone_from(&target_workspace_id);
-            record.tab_id.clone_from(&target_tab_id);
-            record.pane_id = moved_pane_id;
-        }
-
         if focus || self.state.active.is_none() {
             self.state
                 .switch_workspace_tab(target_ws_idx, target_tab_idx);
@@ -1485,9 +1487,24 @@ impl App {
         let Some((ws_idx, pane_id)) = self.parse_pane_id(&params.pane_id) else {
             return pane_not_found(id, &params.pane_id);
         };
-        let Some(pane) = self.mutate_pane_label(ws_idx, pane_id, params.label) else {
+        let Some(terminal_id) = self
+            .state
+            .workspaces
+            .get(ws_idx)
+            .and_then(|ws| ws.terminal_id(pane_id))
+            .cloned()
+        else {
             return pane_not_found(id, &params.pane_id);
         };
+        let Some(terminal) = self.state.terminals.get_mut(&terminal_id) else {
+            return pane_not_found(id, &params.pane_id);
+        };
+        match params.label.map(|label| label.trim().to_string()) {
+            Some(label) if !label.is_empty() => terminal.set_manual_label(label),
+            _ => terminal.clear_manual_label(),
+        }
+        self.state.mark_session_dirty();
+        let pane = self.pane_info(ws_idx, pane_id).unwrap();
 
         encode_success(id, ResponseResult::PaneInfo { pane })
     }
@@ -1539,28 +1556,44 @@ impl App {
         id: String,
         params: PaneReportAgentParams,
     ) -> String {
-        let Some((_ws_idx, pane_id)) = self.parse_pane_id(&params.pane_id) else {
+        let Some((ws_idx, pane_id)) = self.parse_pane_id(&params.pane_id) else {
             return pane_not_found(id, &params.pane_id);
         };
         let Some(agent_label) = normalize_reported_agent_label(&params.agent) else {
             return invalid_agent(id);
         };
+        if let Err(message) = validate_optional_resume_argv(params.resume_argv.as_deref()) {
+            return encode_error(id, "invalid_resume_argv", message);
+        }
+        let report_is_newer = self
+            .pane_terminal(ws_idx, pane_id)
+            .is_some_and(|terminal| terminal.hook_report_is_newer(&params.source, params.seq));
+        let session_ref = crate::agent_resume::session_ref_from_report(
+            &params.source,
+            &agent_label,
+            params.agent_session_id,
+            params.agent_session_path,
+        );
         self.handle_internal_event(crate::events::AppEvent::HookStateReported {
             pane_id,
-            session_ref: crate::agent_resume::session_ref_from_report(
-                &params.source,
-                &agent_label,
-                params.agent_session_id,
-                params.agent_session_path,
-            ),
-            source: params.source,
-            agent_label,
+            session_ref: session_ref.clone(),
+            source: params.source.clone(),
+            agent_label: agent_label.clone(),
             state: detect_state_from_api(params.state),
             message: params.message,
             seq: params.seq,
         });
-
-        encode_success(id, ResponseResult::Ok {})
+        let applied =
+            report_is_newer && self.session_report_applied(ws_idx, pane_id, session_ref.as_ref());
+        self.report_agent_resume(
+            id,
+            ws_idx,
+            pane_id,
+            params.source,
+            agent_label,
+            params.seq.filter(|_| applied),
+            applied.then_some(params.resume_argv).flatten(),
+        )
     }
 
     pub(super) fn handle_pane_report_agent_session(
@@ -1568,28 +1601,100 @@ impl App {
         id: String,
         params: PaneReportAgentSessionParams,
     ) -> String {
-        let Some((_ws_idx, pane_id)) = self.parse_pane_id(&params.pane_id) else {
+        let Some((ws_idx, pane_id)) = self.parse_pane_id(&params.pane_id) else {
             return pane_not_found(id, &params.pane_id);
         };
         let Some(agent_label) = normalize_reported_agent_label(&params.agent) else {
             return invalid_agent(id);
         };
+        if let Err(message) = validate_optional_resume_argv(params.resume_argv.as_deref()) {
+            return encode_error(id, "invalid_resume_argv", message);
+        }
+        let report_is_newer = self
+            .pane_terminal(ws_idx, pane_id)
+            .is_some_and(|terminal| terminal.hook_report_is_newer(&params.source, params.seq));
+        let session_ref = crate::agent_resume::session_ref_from_report(
+            &params.source,
+            &agent_label,
+            params.agent_session_id,
+            params.agent_session_path,
+        );
         self.handle_internal_event(crate::events::AppEvent::AgentSessionReported {
             pane_id,
-            session_ref: crate::agent_resume::session_ref_from_report(
-                &params.source,
-                &agent_label,
-                params.agent_session_id,
-                params.agent_session_path,
-            ),
-            source: params.source,
-            agent_label,
+            session_ref: session_ref.clone(),
+            source: params.source.clone(),
+            agent_label: agent_label.clone(),
             seq: params.seq,
             session_start_source: crate::agent_resume::normalize_session_start_source(
                 params.session_start_source,
             ),
         });
+        let applied =
+            report_is_newer && self.session_report_applied(ws_idx, pane_id, session_ref.as_ref());
+        self.report_agent_resume(
+            id,
+            ws_idx,
+            pane_id,
+            params.source,
+            agent_label,
+            params.seq.filter(|_| applied),
+            applied.then_some(params.resume_argv).flatten(),
+        )
+    }
 
+    /// A resume command belongs to the session it was reported with, so it is
+    /// kept only when Herdr accepted that session.
+    fn session_report_applied(
+        &self,
+        ws_idx: usize,
+        pane_id: crate::layout::PaneId,
+        session_ref: Option<&crate::agent_resume::AgentSessionRef>,
+    ) -> bool {
+        session_ref.is_none_or(|session_ref| {
+            self.pane_terminal(ws_idx, pane_id)
+                .is_some_and(|terminal| terminal.session_ref_is_current(session_ref))
+        })
+    }
+
+    fn pane_terminal(
+        &self,
+        ws_idx: usize,
+        pane_id: crate::layout::PaneId,
+    ) -> Option<&crate::terminal::TerminalState> {
+        let pane = self.state.workspaces.get(ws_idx)?.pane_state(pane_id)?;
+        self.state.terminals.get(&pane.attached_terminal_id)
+    }
+
+    fn report_agent_resume(
+        &mut self,
+        id: String,
+        ws_idx: usize,
+        pane_id: crate::layout::PaneId,
+        source: String,
+        agent_label: String,
+        seq: Option<u64>,
+        resume_argv: Option<Vec<String>>,
+    ) -> String {
+        let Some(argv) = resume_argv else {
+            return encode_success(id, ResponseResult::Ok {});
+        };
+        let can_record = self
+            .pane_terminal(ws_idx, pane_id)
+            .is_some_and(|terminal| terminal.can_record_reported_resume(&source, &agent_label));
+        if !can_record {
+            return encode_error(
+                id,
+                "resume_not_accepted",
+                "resume_argv requires the reporter to hold the pane; report its state with pane.report_agent first",
+            );
+        }
+        self.handle_internal_event(crate::events::AppEvent::AgentResumeReported {
+            pane_id,
+            source,
+            agent_label,
+            seq,
+            argv,
+        });
         encode_success(id, ResponseResult::Ok {})
     }
 
@@ -1841,6 +1946,9 @@ impl App {
             Ok(bytes) => bytes,
             Err(key) => return encode_error(id, "invalid_key", format!("unsupported key {key}")),
         };
+        if let Err(err) = runtime.validate_input_submission(&bytes) {
+            return encode_error(id, "pane_send_failed", err.to_string());
+        }
         if let Err(err) = runtime.try_send_bytes(Bytes::from(bytes)) {
             return encode_error(id, "pane_send_failed", err.to_string());
         }
@@ -1865,32 +1973,27 @@ impl App {
         };
         let workspace_id = self.public_workspace_id(ws_idx);
         let layout_update_target = self.layout_update_target_after_pane_removal(ws_idx, pane_id);
-        if self.state.close_pane_would_close_workspace(ws_idx, pane_id)
-            && self.state.confirm_implicit_worktree_group_close(ws_idx)
-        {
-            return Err(encode_error(
-                id,
-                "confirmation_required",
-                "closing this pane would close a worktree group",
-            ));
+        if self.state.close_pane_would_close_workspace(ws_idx, pane_id) {
+            self.require_restored_group_close_ready(
+                &id,
+                &self.state.workspace_close_indices(ws_idx),
+            )?;
+            if self.state.confirm_implicit_worktree_group_close(ws_idx) {
+                return Err(encode_error(
+                    id,
+                    "confirmation_required",
+                    "closing this pane would close a worktree group",
+                ));
+            }
         }
         let workspace_snapshot = self.workspace_info(ws_idx);
         let terminal_id = self.state.terminal_id_for_pane(ws_idx, pane_id);
-        let tab_count_before = self.state.workspaces.get(ws_idx).map(|ws| ws.tabs.len());
         let should_close_workspace = {
             let Some(ws) = self.state.workspaces.get_mut(ws_idx) else {
                 return Err(pane_not_found(id, &target.pane_id));
             };
             ws.close_pane(pane_id)
         };
-        if self.state.active == Some(ws_idx)
-            && self.state.workspaces.get(ws_idx).map(|ws| ws.tabs.len()) != tab_count_before
-        {
-            // Closing a tab's last pane removes the tab; the in-flight island
-            // animation would keep addressing shifted tab indices. Mirrors
-            // handle_pane_died.
-            self.clear_island_animation();
-        }
         self.state.remove_plugin_pane_records([pane_id]);
         if should_close_workspace {
             self.state.selected = ws_idx;
@@ -1944,7 +2047,7 @@ impl App {
             Ok(encoded_keys) => encoded_keys,
             Err(key) => return encode_error(id, "invalid_key", format!("unsupported key {key}")),
         };
-        for bytes in encoded_keys {
+        for bytes in encoded_keys.into_iter().filter(|bytes| !bytes.is_empty()) {
             if let Err(err) = runtime.try_send_bytes(Bytes::from(bytes)) {
                 return encode_error(id, "pane_send_failed", err.to_string());
             }
@@ -2213,12 +2316,15 @@ fn invalid_agent(id: String) -> String {
     encode_error(id, "invalid_agent", "agent label must not be empty")
 }
 
+fn validate_optional_resume_argv(argv: Option<&[String]>) -> Result<(), String> {
+    argv.map_or(Ok(()), crate::agent_resume::validate_resume_argv)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
         api::schema::{ErrorResponse, SplitDirection, SuccessResponse},
-        app::state::{IslandReason, IslandRecord},
         config::Config,
         detect::{Agent, AgentState},
         workspace::Workspace,
@@ -2363,6 +2469,26 @@ mod tests {
         assert_eq!(success.result, ResponseResult::Ok {});
         assert_eq!(rx.try_recv().unwrap(), bytes::Bytes::from_static(b"\x1b[Z"));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn api_clear_pane_mutates_endpoint_owned_history() {
+        let (mut app, public_pane_id, pane_id) = app_with_scrollback_runtime();
+        let request = crate::api::schema::Request {
+            id: "clear".into(),
+            method: crate::api::schema::Method::PaneClear(PaneTarget {
+                pane_id: public_pane_id,
+            }),
+        };
+        assert!(crate::api::request_changes_ui(&request));
+        let response = app.handle_api_request(request);
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(success.result, ResponseResult::Ok {});
+        let runtime = app
+            .state
+            .runtime_for_pane_in_workspace(&app.terminal_runtimes, 0, pane_id)
+            .unwrap();
+        assert_eq!(runtime.scroll_metrics().unwrap().max_offset_from_bottom, 0);
     }
 
     #[tokio::test]
@@ -2712,6 +2838,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn api_pane_send_keys_does_not_type_super_chord_into_legacy_pane() {
+        let (mut app, pane_id, mut rx) = app_with_send_key_runtime(1);
+        let internal_pane_id = app.state.workspaces[0].tabs[0].root_pane;
+        assert_eq!(
+            app.lookup_runtime_sender(0, internal_pane_id)
+                .unwrap()
+                .keyboard_protocol(),
+            crate::input::KeyboardProtocol::Legacy
+        );
+
+        let response = app.handle_api_request(crate::api::schema::Request {
+            id: "req".into(),
+            method: crate::api::schema::Method::PaneSendKeys(PaneSendKeysParams {
+                pane_id,
+                keys: vec!["cmd+c".into()],
+            }),
+        });
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(success.id, "req");
+        assert_eq!(success.result, ResponseResult::Ok {});
+        // Neither a bare "c" (#3710) nor a Kitty report the shell prints (#4356).
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn api_pane_send_keys_reports_super_chord_to_kitty_pane() {
+        let (mut app, pane_id) = app_with_test_workspace();
+        let internal_pane_id = app.state.workspaces[0].tabs[0].root_pane;
+        let (runtime, mut rx) =
+            crate::terminal::TerminalRuntime::test_with_channel_and_scrollback_bytes(
+                80,
+                24,
+                0,
+                b"\x1b[>1u",
+                1,
+            );
+        app.state.insert_test_runtime(internal_pane_id, runtime);
+
+        let response = app.handle_api_request(crate::api::schema::Request {
+            id: "req".into(),
+            method: crate::api::schema::Method::PaneSendKeys(PaneSendKeysParams {
+                pane_id,
+                keys: vec!["cmd+c".into()],
+            }),
+        });
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(success.result, ResponseResult::Ok {});
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            bytes::Bytes::from_static(b"\x1b[99;9u")
+        );
+    }
+
+    #[tokio::test]
     async fn api_pane_send_keys_accepts_literal_plus() {
         let (mut app, pane_id, mut rx) = app_with_send_key_runtime(1);
 
@@ -2882,27 +3064,6 @@ mod tests {
         }
     }
 
-    fn push_test_island_record(app: &mut App, ws_idx: usize, pane_id: PaneId) -> u64 {
-        let tab_idx = app.state.workspaces[ws_idx]
-            .find_tab_index_for_pane(pane_id)
-            .expect("record pane tab");
-        let workspace_id = app.public_workspace_id(ws_idx);
-        let tab_id = app.public_tab_id(ws_idx, tab_idx).expect("record tab id");
-        app.state
-            .push_island_record(IslandRecord {
-                id: 0,
-                workspace_id,
-                tab_id,
-                pane_id,
-                agent: Some(Agent::Codex),
-                reason: IslandReason::TurnComplete,
-                text: "codex turn complete".into(),
-                at: std::time::SystemTime::UNIX_EPOCH,
-                read: false,
-            })
-            .expect("test island record id")
-    }
-
     #[test]
     fn api_pane_close_closes_linked_worktree_workspace_only() {
         let mut app = app_with_linked_worktree();
@@ -2919,37 +3080,6 @@ mod tests {
         let success: SuccessResponse = serde_json::from_str(&response).unwrap();
         assert_eq!(success.id, "req");
         assert!(app.state.workspaces.is_empty());
-    }
-
-    #[test]
-    fn api_pane_close_clears_island_animation_when_it_removes_a_tab() {
-        let mut app = app_with_linked_worktree();
-        app.state.workspaces[0].test_add_tab(Some("two"));
-        app.state.active = Some(0);
-        app.state.island_anim = Some(crate::app::state::IslandAnim {
-            from_tab: 0,
-            to_tab: 1,
-            display: crate::config::IslandDisplayConfig::Dots,
-            page_start: 0,
-            page_len: 2,
-            outgoing_width: crate::app::state::IslandSpring::new(3.0, 1.0),
-            incoming_width: crate::app::state::IslandSpring::new(3.0, 5.0),
-            capsule_total: crate::app::state::IslandSpring::new(6.0, 6.0),
-        });
-        let pane_id = app.state.workspaces[0].tabs[0].root_pane;
-        let public_pane_id = app.public_pane_id(0, pane_id).unwrap();
-
-        let response = app.handle_pane_close(
-            "req".into(),
-            PaneTarget {
-                pane_id: public_pane_id,
-            },
-        );
-
-        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
-        assert_eq!(success.result, ResponseResult::Ok {});
-        assert_eq!(app.state.workspaces[0].tabs.len(), 1);
-        assert!(app.state.island_anim.is_none());
     }
 
     #[test]
@@ -3218,7 +3348,6 @@ mod tests {
         let source_tab_public = app.public_tab_id(0, 0).unwrap();
         let target_public = app.public_pane_id(0, target).unwrap();
         let target_tab_public = app.public_tab_id(0, target_tab).unwrap();
-        let record_id = push_test_island_record(&mut app, 0, source);
 
         let response = app.handle_pane_move(
             "req".into(),
@@ -3254,29 +3383,6 @@ mod tests {
             app.state.workspaces[0].tabs[0].terminal_id(source),
             Some(&source_terminal)
         );
-        let moved_record_pane = app
-            .parse_pane_id(&move_result.pane.pane_id)
-            .expect("moved record pane id")
-            .1;
-        let record = app
-            .state
-            .island_records
-            .iter()
-            .find(|record| record.id == record_id)
-            .expect("moved pane record");
-        assert_eq!(record.workspace_id, move_result.pane.workspace_id);
-        assert_eq!(record.tab_id, move_result.pane.tab_id);
-        assert_eq!(record.pane_id, moved_record_pane);
-
-        app.state.workspaces[0].tabs[0].layout.focus_pane(target);
-        assert!(app.state.open_island_record(record_id));
-        assert_eq!(app.state.workspaces[0].focused_pane_id(), Some(source));
-        assert!(app
-            .state
-            .island_records
-            .iter()
-            .find(|record| record.id == record_id)
-            .is_some_and(|record| record.read));
     }
     #[test]
     fn api_pane_move_to_existing_tab_across_workspace_reassigns_public_pane_id() {
@@ -3299,7 +3405,6 @@ mod tests {
         let target_workspace_id = app.public_workspace_id(1);
         let target_tab_id = app.public_tab_id(1, 0).unwrap();
         let target_pane_id = app.public_pane_id(1, target).unwrap();
-        let record_id = push_test_island_record(&mut app, 0, source);
 
         let response = app.handle_pane_move(
             "req".into(),
@@ -3342,30 +3447,6 @@ mod tests {
             Err(crate::app::terminal_targets::TerminalTargetError::NotFound { .. })
         ));
         assert!(app.resolve_agent_target(&move_result.pane.pane_id).is_ok());
-        let moved_record_pane = app
-            .parse_pane_id(&move_result.pane.pane_id)
-            .expect("cross-workspace moved record pane id")
-            .1;
-        let record = app
-            .state
-            .island_records
-            .iter()
-            .find(|record| record.id == record_id)
-            .expect("cross-workspace moved pane record");
-        assert_eq!(record.workspace_id, move_result.pane.workspace_id);
-        assert_eq!(record.tab_id, move_result.pane.tab_id);
-        assert_eq!(record.pane_id, moved_record_pane);
-
-        app.state.workspaces[0].tabs[0].layout.focus_pane(target);
-        assert!(app.state.open_island_record(record_id));
-        assert_eq!(app.state.active, Some(0));
-        assert_eq!(app.state.workspaces[0].focused_pane_id(), Some(source));
-        assert!(app
-            .state
-            .island_records
-            .iter()
-            .find(|record| record.id == record_id)
-            .is_some_and(|record| record.read));
     }
 
     #[test]

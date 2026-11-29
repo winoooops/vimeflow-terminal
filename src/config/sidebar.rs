@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 mod rules;
 
 pub use rules::SidebarTokenRule;
@@ -12,14 +11,6 @@ use crate::detect::Agent;
 const MAX_SIDEBAR_ROWS: usize = 16;
 const MAX_SIDEBAR_TOKENS_PER_ROW: usize = 16;
 const DEFAULT_SIDEBAR_ROW_GAP: u16 = 0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AgentsViewConfig {
-    #[default]
-    Cards,
-    Legacy,
-}
 
 fn deserialize_sidebar_rows<'de, D, T>(deserializer: D) -> Result<Vec<Vec<T>>, D::Error>
 where
@@ -148,10 +139,10 @@ pub enum SpaceSidebarToken {
 }
 
 impl AgentSidebarToken {
-    pub(crate) fn style_for_value(&self, value: &str) -> SidebarTokenStyle {
+    pub(crate) fn style_for_value(&self, value: &str) -> Option<SidebarTokenStyle> {
         match self {
             Self::Styled { style, rules, .. } => rules::matching_style(rules, *style, value),
-            _ => SidebarTokenStyle::default(),
+            _ => Some(SidebarTokenStyle::default()),
         }
     }
 
@@ -164,10 +155,10 @@ impl AgentSidebarToken {
 }
 
 impl SpaceSidebarToken {
-    pub(crate) fn style_for_value(&self, value: &str) -> SidebarTokenStyle {
+    pub(crate) fn style_for_value(&self, value: &str) -> Option<SidebarTokenStyle> {
         match self {
             Self::Styled { style, rules, .. } => rules::matching_style(rules, *style, value),
-            _ => SidebarTokenStyle::default(),
+            _ => Some(SidebarTokenStyle::default()),
         }
     }
 
@@ -484,38 +475,11 @@ impl Default for SpacesSidebarConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CompactRailLeadingConfig {
-    Number,
-    None,
-    Agent,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SidebarConfig {
-    pub agents_view: AgentsViewConfig,
-    pub agents_hide_idle: bool,
-    pub compact_rail_numbers: bool,
-    pub compact_rail_leading: Option<CompactRailLeadingConfig>,
-    pub compact_rail_marks: BTreeMap<String, String>,
     pub agents: AgentsSidebarConfig,
     pub spaces: SpacesSidebarConfig,
-}
-
-impl Default for SidebarConfig {
-    fn default() -> Self {
-        Self {
-            agents_view: AgentsViewConfig::default(),
-            agents_hide_idle: false,
-            compact_rail_numbers: true,
-            compact_rail_leading: None,
-            compact_rail_marks: BTreeMap::new(),
-            agents: AgentsSidebarConfig::default(),
-            spaces: SpacesSidebarConfig::default(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -525,11 +489,6 @@ mod tests {
     #[test]
     fn defaults_match_the_compact_agent_and_existing_space_layouts() {
         let config = SidebarConfig::default();
-        assert_eq!(config.agents_view, AgentsViewConfig::Cards);
-        assert!(!config.agents_hide_idle);
-        assert!(config.compact_rail_numbers);
-        assert_eq!(config.compact_rail_leading, None);
-        assert!(config.compact_rail_marks.is_empty());
         assert_eq!(
             config.agents.rows,
             vec![
@@ -552,52 +511,6 @@ mod tests {
             ]
         );
         assert_eq!(config.spaces.row_gap, 0);
-    }
-
-    #[test]
-    fn agent_card_settings_parse_and_reject_unknown_views() {
-        let config: crate::config::Config = toml::from_str(
-            r#"
-[ui.sidebar]
-agents_view = "legacy"
-agents_hide_idle = true
-compact_rail_numbers = false
-"#,
-        )
-        .expect("valid card settings");
-        assert_eq!(config.ui.sidebar.agents_view, AgentsViewConfig::Legacy);
-        assert!(config.ui.sidebar.agents_hide_idle);
-        assert!(!config.ui.sidebar.compact_rail_numbers);
-        assert_eq!(config.ui.sidebar.compact_rail_leading, None);
-        assert!(config.ui.sidebar.compact_rail_marks.is_empty());
-
-        assert!(
-            toml::from_str::<crate::config::Config>("[ui.sidebar]\nagents_view = \"grid\"\n")
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn compact_rail_agent_settings_parse() {
-        let config: crate::config::Config = toml::from_str(
-            r#"
-[ui.sidebar]
-compact_rail_leading = "agent"
-
-[ui.sidebar.compact_rail_marks]
-claude = "Cl"
-codex = "CX"
-"#,
-        )
-        .expect("valid compact rail agent settings");
-
-        assert_eq!(
-            config.ui.sidebar.compact_rail_leading,
-            Some(CompactRailLeadingConfig::Agent)
-        );
-        assert_eq!(config.ui.sidebar.compact_rail_marks.len(), 2);
-        assert_eq!(config.ui.sidebar.compact_rail_marks["claude"], "Cl");
-        assert_eq!(config.ui.sidebar.compact_rail_marks["codex"], "CX");
     }
 
     #[test]
