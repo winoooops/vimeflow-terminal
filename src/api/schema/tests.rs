@@ -200,6 +200,18 @@ fn generated_protocol_schema_artifact_is_current() {
             path.display()
         )
     });
+    if expected != actual {
+        let exp_lines: Vec<&str> = expected.lines().collect();
+        let act_lines: Vec<&str> = actual.lines().collect();
+        eprintln!("SCHEMA DIFF DEBUG: expected {} lines, got {} lines", exp_lines.len(), act_lines.len());
+        for (i, (e, a)) in exp_lines.iter().zip(act_lines.iter()).enumerate() {
+            if e != a {
+                eprintln!("SCHEMA DIFF at line {}: expected: {}", i + 1, &e[..e.len().min(200)]);
+                eprintln!("SCHEMA DIFF at line {}:   actual: {}", i + 1, &a[..a.len().min(200)]);
+                if i > 5 { break; }
+            }
+        }
+    }
     assert_eq!(
         expected, actual,
         "generated API schema artifact is stale; run `HERDR_UPDATE_API_SCHEMA=1 just test-one generated_protocol_schema_artifact_is_current`"
