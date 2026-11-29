@@ -1,6 +1,5 @@
-// Trace navigation — temporarily stubbed after v0.9.0 merge.
-// The full implementation is preserved in trace.rs.v082 and will be
-// restored once the sidebar API changes from v0.9.0 are integrated.
+// Trace navigation — temporarily stubbed; will be restored once
+// the sidebar API changes from v0.9.x are integrated.
 
 use crate::app::state::AppState;
 
