@@ -489,11 +489,11 @@ fn server_unreachable_shows_clear_error() {
     let runtime_dir = base.join("runtime");
     let api_socket = runtime_dir.join("herdr.sock");
 
-    fs::create_dir_all(config_home.join("vimeflow")).unwrap();
+    fs::create_dir_all(config_home.join("vimeflow-dev")).unwrap();
     fs::create_dir_all(&runtime_dir).unwrap();
     register_runtime_dir(&runtime_dir);
     fs::write(
-        config_home.join("herdr/config.toml"),
+        config_home.join("vimeflow-dev/config.toml"),
         "onboarding = false\n",
     )
     .unwrap();
