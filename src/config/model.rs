@@ -1,7 +1,4 @@
-use std::{
-    collections::BTreeSet,
-    num::{NonZeroU64, NonZeroUsize},
-};
+use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use crossterm::event::KeyModifiers;
 use serde::{de, Deserialize, Deserializer, Serialize};
@@ -271,12 +268,15 @@ pub struct SessionConfig {
     /// Resume supported AI-agent panes into their native conversation sessions
     /// when restoring a Herdr session. Default: true.
     pub resume_agents_on_restore: bool,
+    /// Milliseconds between automatic agent restores. Zero disables spacing.
+    pub startup_per_agent_delay_ms: u32,
 }
 
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             resume_agents_on_restore: true,
+            startup_per_agent_delay_ms: 100,
         }
     }
 }
@@ -311,12 +311,10 @@ pub fn validated_sidebar_bounds(min: u16, max: u16) -> Option<(u16, u16)> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub agent_watcher: AgentWatcherConfig,
     pub onboarding: Option<bool>,
     pub theme: ThemeConfig,
     pub terminal: TerminalConfig,
     pub session: SessionConfig,
-    pub title_sync: TitleSyncConfig,
     pub server: ServerConfig,
     pub update: UpdateConfig,
     pub keys: KeysConfig,
@@ -325,34 +323,6 @@ pub struct Config {
     pub advanced: AdvancedConfig,
     pub experimental: ExperimentalConfig,
     pub remote: RemoteConfig,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(default)]
-pub struct AgentWatcherConfig {
-    pub enabled: bool,
-}
-
-impl Default for AgentWatcherConfig {
-    fn default() -> Self {
-        Self { enabled: true }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(default)]
-pub struct TitleSyncConfig {
-    pub enabled: bool,
-    pub interval_ms: NonZeroU64,
-}
-
-impl Default for TitleSyncConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            interval_ms: NonZeroU64::new(1_000).unwrap_or(NonZeroU64::MIN),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -364,8 +334,9 @@ pub struct LoadedConfig {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct KeysConfig {
-    /// Prefix key to enter prefix mode (e.g. "ctrl+b", "f12", "esc").
-    pub prefix: String,
+    /// Prefix key(s) to enter prefix mode (e.g. "ctrl+b", "f12", "esc", or an
+    /// array to accept several).
+    pub prefix: BindingConfig,
     /// Open keybinding help. Default: "prefix+?"
     pub help: BindingConfig,
     /// Open settings. Default: "prefix+s"
@@ -404,10 +375,6 @@ pub struct KeysConfig {
     pub reload_config: BindingConfig,
     /// Focus the currently visible notification target. Default: "prefix+o".
     pub open_notification_target: BindingConfig,
-    /// Toggle the island notification panel. Default: "prefix+i".
-    pub island_panel_toggle: BindingConfig,
-    /// Focus the agents sidebar. Default: "prefix+a".
-    pub focus_agents: BindingConfig,
     /// Select the previous workspace. Unset by default.
     pub previous_workspace: BindingConfig,
     /// Select the next workspace. Unset by default.
@@ -442,6 +409,7 @@ pub struct KeysConfig {
     pub rename_pane: BindingConfig,
     /// Open the focused pane scrollback in $EDITOR. Default: "prefix+e".
     pub edit_scrollback: BindingConfig,
+    pub clear_pane: BindingConfig,
     /// Enter keyboard copy mode for the focused pane. Default: "prefix+[".
     pub copy_mode: BindingConfig,
     /// Focus the pane to the left. Default: "prefix+h".
@@ -500,7 +468,12 @@ pub struct KeysConfig {
 #[serde(default)]
 pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
-    prefix: Option<String>,
+    prefix: Option<BindingConfig>,
+    /// Additional prefix keys published for cross-version compatibility.
+    /// Older clients parse `prefix` as a single string and ignore this field;
+    /// new clients merge it into the effective prefix list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extra_prefixes: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     help: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -540,10 +513,6 @@ pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
     open_notification_target: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    island_panel_toggle: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    focus_agents: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     previous_workspace: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_workspace: Option<BindingConfig>,
@@ -577,6 +546,7 @@ pub(crate) struct KeysConfigOverlay {
     rename_pane: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit_scrollback: Option<BindingConfig>,
+    clear_pane: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     copy_mode: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -628,8 +598,13 @@ pub(crate) struct KeysConfigOverlay {
 }
 
 impl KeysConfigOverlay {
-    pub(crate) fn set_prefix(&mut self, prefix: String) {
-        self.prefix = Some(prefix);
+    pub(crate) fn set_prefixes(&mut self, prefixes: &[super::keybinds::KeyCombo]) {
+        let mut labels = prefixes
+            .iter()
+            .map(|combo| super::keybinds::format_key_combo(*combo));
+        self.prefix = Some(BindingConfig::One(labels.next().unwrap_or_default()));
+        let extra: Vec<String> = labels.collect();
+        self.extra_prefixes = (!extra.is_empty()).then_some(BindingConfig::Many(extra));
     }
 }
 
@@ -641,6 +616,25 @@ impl<'de> Deserialize<'de> for KeysConfig {
         let input = KeysConfigOverlay::deserialize(deserializer)?;
         let mut keys = KeysConfig::default();
 
+        let prefix_was_supplied = input.prefix.is_some() || input.extra_prefixes.is_some();
+        let mut prefix_values = Vec::new();
+        if let Some(prefix) = input.prefix {
+            prefix_values.extend(prefix.into_values());
+        }
+        if let Some(extra) = input.extra_prefixes {
+            prefix_values.extend(extra.into_values());
+        }
+        if prefix_was_supplied {
+            // An explicitly empty list stays empty so prefix validation rejects
+            // it and a reload keeps the current keybindings.
+            keys.prefix = match prefix_values.len() {
+                0 => BindingConfig::Many(Vec::new()),
+                1 => BindingConfig::One(prefix_values.remove(0)),
+                _ => BindingConfig::Many(prefix_values),
+            };
+            keys.user_fields.insert("prefix");
+        }
+
         macro_rules! apply_field {
             ($field:ident) => {
                 if let Some(value) = input.$field {
@@ -650,7 +644,6 @@ impl<'de> Deserialize<'de> for KeysConfig {
             };
         }
 
-        apply_field!(prefix);
         apply_field!(help);
         apply_field!(settings);
         apply_field!(new_workspace);
@@ -670,8 +663,6 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(detach);
         apply_field!(reload_config);
         apply_field!(open_notification_target);
-        apply_field!(island_panel_toggle);
-        apply_field!(focus_agents);
         apply_field!(previous_workspace);
         apply_field!(next_workspace);
         apply_field!(previous_agent);
@@ -689,6 +680,7 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(close_tab);
         apply_field!(rename_pane);
         apply_field!(edit_scrollback);
+        apply_field!(clear_pane);
         apply_field!(copy_mode);
         apply_field!(focus_pane_left);
         apply_field!(focus_pane_down);
@@ -776,8 +768,6 @@ impl KeysConfig {
         copy_effective_action_field!(detach, keybinds.detach);
         copy_effective_action_field!(reload_config, keybinds.reload_config);
         copy_effective_action_field!(open_notification_target, keybinds.open_notification_target);
-        copy_effective_action_field!(island_panel_toggle, keybinds.island_panel_toggle);
-        copy_effective_action_field!(focus_agents, keybinds.focus_agents);
         copy_effective_action_field!(previous_workspace, keybinds.previous_workspace);
         copy_effective_action_field!(next_workspace, keybinds.next_workspace);
         copy_effective_action_field!(previous_agent, keybinds.previous_agent);
@@ -795,6 +785,7 @@ impl KeysConfig {
         copy_effective_action_field!(close_tab, keybinds.close_tab);
         copy_effective_action_field!(rename_pane, keybinds.rename_pane);
         copy_effective_action_field!(edit_scrollback, keybinds.edit_scrollback);
+        copy_effective_action_field!(clear_pane, keybinds.clear_pane);
         copy_effective_action_field!(copy_mode, keybinds.copy_mode);
         copy_effective_action_field!(focus_pane_left, keybinds.focus_pane_left);
         copy_effective_action_field!(focus_pane_down, keybinds.focus_pane_down);
@@ -887,92 +878,6 @@ pub enum TabBarPositionConfig {
     #[default]
     Top,
     Bottom,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum TabBarStyleConfig {
-    #[default]
-    Island,
-    Classic,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IslandPositionConfig {
-    #[default]
-    Center,
-    Left,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IslandDisplayConfig {
-    #[default]
-    Dots,
-    Numbers,
-    Labels,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IslandCapsConfig {
-    #[default]
-    Round,
-    Square,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IslandMotionConfig {
-    #[default]
-    Smooth,
-    Steps,
-    Off,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum IslandArrivalsConfig {
-    #[default]
-    Toast,
-    Silent,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-fn default_island_bell() -> String {
-    "\u{1F514}".to_string()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default)]
-pub struct IslandConfig {
-    pub position: IslandPositionConfig,
-    pub display: IslandDisplayConfig,
-    pub caps: IslandCapsConfig,
-    pub motion: IslandMotionConfig,
-    #[serde(default = "default_true")]
-    pub active_title: bool,
-    pub arrivals: IslandArrivalsConfig,
-    #[serde(default = "default_island_bell")]
-    pub bell: String,
-}
-
-impl Default for IslandConfig {
-    fn default() -> Self {
-        Self {
-            position: IslandPositionConfig::default(),
-            display: IslandDisplayConfig::default(),
-            caps: IslandCapsConfig::default(),
-            motion: IslandMotionConfig::default(),
-            active_title: default_true(),
-            arrivals: IslandArrivalsConfig::default(),
-            bell: default_island_bell(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1134,6 +1039,9 @@ impl ImeCursorShape {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct ServerConfig {
+    /// Windows: allow ordinary same-account clients to control an elevated server. Default: false.
+    #[cfg(windows)]
+    pub allow_unelevated_clients: bool,
     /// Virtual terminal width used when no client is attached. Default: 120.
     pub headless_cols: u16,
     /// Virtual terminal height used when no client is attached. Default: 40.
@@ -1191,7 +1099,7 @@ pub struct ExperimentalConfig {
     /// if the list contains no valid names, the reveal does not apply.
     /// Accepted names: pi, claude, codex, gemini, cursor, devin, cline,
     /// opencode, copilot, kimi, kiro, droid, amp, grok, hermes, kilo,
-    /// qodercli, qoder, qwen, qwen-code, maki.
+    /// qodercli, qoder, qwen, qwen-code, letta, letta-code, maki.
     /// Default: empty.
     pub cjk_ime_agents: Vec<String>,
     /// Cursor shape rendered for the IME anchor when
@@ -1212,7 +1120,7 @@ pub struct ExperimentalConfig {
 impl Default for KeysConfig {
     fn default() -> Self {
         Self {
-            prefix: "ctrl+b".into(),
+            prefix: BindingConfig::one("ctrl+b"),
             help: BindingConfig::one("prefix+?"),
             settings: BindingConfig::one("prefix+s"),
             new_workspace: BindingConfig::one("prefix+shift+n"),
@@ -1232,8 +1140,6 @@ impl Default for KeysConfig {
             detach: BindingConfig::one("prefix+q"),
             reload_config: BindingConfig::one("prefix+shift+r"),
             open_notification_target: BindingConfig::one("prefix+o"),
-            island_panel_toggle: BindingConfig::one("prefix+i"),
-            focus_agents: BindingConfig::one("prefix+a"),
             previous_workspace: BindingConfig::empty(),
             next_workspace: BindingConfig::empty(),
             previous_agent: BindingConfig::empty(),
@@ -1251,6 +1157,7 @@ impl Default for KeysConfig {
             close_tab: BindingConfig::one("prefix+shift+x"),
             rename_pane: BindingConfig::one("prefix+shift+p"),
             edit_scrollback: BindingConfig::one("prefix+e"),
+            clear_pane: BindingConfig::default(),
             copy_mode: BindingConfig::one("prefix+["),
             focus_pane_left: BindingConfig::one("prefix+h"),
             focus_pane_down: BindingConfig::one("prefix+j"),
@@ -1407,6 +1314,8 @@ impl<'de> Deserialize<'de> for ToastConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            #[cfg(windows)]
+            allow_unelevated_clients: false,
             headless_cols: crate::config::DEFAULT_HEADLESS_COLS,
             headless_rows: crate::config::DEFAULT_HEADLESS_ROWS,
         }
@@ -1525,13 +1434,16 @@ new_cwd = "~/Projects"
     fn resume_agents_on_restore_defaults_on_and_parses() {
         let default_config = Config::default();
         assert!(default_config.session.resume_agents_on_restore);
+        assert_eq!(default_config.session.startup_per_agent_delay_ms, 100);
 
         let toml = r#"
 [session]
 resume_agents_on_restore = false
+startup_per_agent_delay_ms = 0
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(!config.session.resume_agents_on_restore);
+        assert_eq!(config.session.startup_per_agent_delay_ms, 0);
     }
 
     #[test]

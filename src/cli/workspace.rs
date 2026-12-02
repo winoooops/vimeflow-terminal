@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::HashMap;
 
 use crate::api::schema::{
@@ -32,7 +31,7 @@ pub(super) fn run_workspace_command(args: &[String]) -> std::io::Result<i32> {
 
 fn workspace_list(args: &[String]) -> std::io::Result<i32> {
     if !args.is_empty() {
-        eprintln!("usage: vimeflow workspace list");
+        eprintln!("usage: herdr workspace list");
         return Ok(2);
     }
 
@@ -105,11 +104,11 @@ fn workspace_create(args: &[String]) -> std::io::Result<i32> {
 
 fn workspace_get(args: &[String]) -> std::io::Result<i32> {
     let Some(raw_workspace_id) = args.first() else {
-        eprintln!("usage: vimeflow workspace get <workspace_id>");
+        eprintln!("usage: herdr workspace get <workspace_id>");
         return Ok(2);
     };
     if args.len() != 1 {
-        eprintln!("usage: vimeflow workspace get <workspace_id>");
+        eprintln!("usage: herdr workspace get <workspace_id>");
         return Ok(2);
     }
 
@@ -118,11 +117,11 @@ fn workspace_get(args: &[String]) -> std::io::Result<i32> {
 
 fn workspace_focus(args: &[String]) -> std::io::Result<i32> {
     let Some(raw_workspace_id) = args.first() else {
-        eprintln!("usage: vimeflow workspace focus <workspace_id>");
+        eprintln!("usage: herdr workspace focus <workspace_id>");
         return Ok(2);
     };
     if args.len() != 1 {
-        eprintln!("usage: vimeflow workspace focus <workspace_id>");
+        eprintln!("usage: herdr workspace focus <workspace_id>");
         return Ok(2);
     }
 
@@ -131,7 +130,7 @@ fn workspace_focus(args: &[String]) -> std::io::Result<i32> {
 
 fn workspace_rename(args: &[String]) -> std::io::Result<i32> {
     if args.len() < 2 {
-        eprintln!("usage: vimeflow workspace rename <workspace_id> <label>");
+        eprintln!("usage: herdr workspace rename <workspace_id> <label>");
         return Ok(2);
     }
 
@@ -143,7 +142,7 @@ fn workspace_rename(args: &[String]) -> std::io::Result<i32> {
 
 fn workspace_report_metadata(args: &[String]) -> std::io::Result<i32> {
     let Some(raw_workspace_id) = args.first() else {
-        eprintln!("usage: vimeflow workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
+        eprintln!("usage: herdr workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
         return Ok(2);
     };
     let workspace_id = super::normalize_workspace_id(raw_workspace_id);
@@ -231,7 +230,7 @@ fn workspace_close(args: &[String]) -> std::io::Result<i32> {
         [workspace_id] => (workspace_id, false),
         [workspace_id, flag] if flag == "--group" => (workspace_id, true),
         _ => {
-            eprintln!("usage: vimeflow workspace close <workspace_id> [--group]");
+            eprintln!("usage: herdr workspace close <workspace_id> [--group]");
             return Ok(2);
         }
     };

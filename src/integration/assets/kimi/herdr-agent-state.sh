@@ -1,8 +1,7 @@
 #!/bin/sh
-# Modified from herdr by the vimeflow project — see FORK.md
 # managed by herdr; reinstalling the integration replaces this file.
 # HERDR_INTEGRATION_ID=kimi
-# HERDR_INTEGRATION_VERSION=7
+# HERDR_INTEGRATION_VERSION=8
 
 action="${1:-}"
 case "$action" in

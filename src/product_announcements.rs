@@ -1,6 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
-#![allow(dead_code)] // stock-manifest helpers retained for local preview/tests
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -85,15 +82,19 @@ pub fn save_manifest_announcement(
     manifest_version: &str,
     announcement: Option<&ManifestAnnouncement>,
 ) -> io::Result<Option<ProductAnnouncement>> {
-    let path = store_path();
-    let Some(announcement) =
-        announcement.and_then(|a| announcement_from_manifest(manifest_version, a))
-    else {
-        clear_latest_for_version(&path, manifest_version)?;
+    let Some(announcement) = announcement else {
+        clear_latest_for_version(&store_path(), manifest_version)?;
         return Ok(None);
     };
-    save_latest_to_path(&path, announcement.clone())?;
-    Ok(Some(announcement))
+
+    let Some(product_announcement) = announcement_from_manifest(manifest_version, announcement)
+    else {
+        clear_latest_for_version(&store_path(), manifest_version)?;
+        return Ok(None);
+    };
+
+    save_latest_to_path(&store_path(), product_announcement.clone())?;
+    Ok(Some(product_announcement))
 }
 
 pub fn load_unseen_for_current_version() -> Option<ProductAnnouncement> {
