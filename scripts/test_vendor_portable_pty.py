@@ -34,6 +34,7 @@ class VendorPortablePtyTests(unittest.TestCase):
             cwd=project_root,
             text=True,
             capture_output=True,
+            encoding="utf-8",
         )
         self.assertEqual(
             result.returncode,
