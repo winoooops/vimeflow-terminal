@@ -26,7 +26,7 @@ fn integration_status(args: &[String]) -> std::io::Result<i32> {
         [] => false,
         [flag] if flag == "--outdated-only" => true,
         _ => {
-            eprintln!("usage: herdr integration status [--outdated-only]");
+            eprintln!("usage: vimeflow integration status [--outdated-only]");
             return Ok(2);
         }
     };
@@ -192,42 +192,42 @@ fn parse_integration_target(
 }
 
 fn print_integration_help() {
-    eprintln!("herdr integration commands:");
-    eprintln!("  herdr integration install pi");
-    eprintln!("  herdr integration install omp");
-    eprintln!("  herdr integration install claude");
-    eprintln!("  herdr integration install codex");
-    eprintln!("  herdr integration install copilot");
-    eprintln!("  herdr integration install devin");
-    eprintln!("  herdr integration install droid");
-    eprintln!("  herdr integration install kimi");
-    eprintln!("  herdr integration install opencode");
-    eprintln!("  herdr integration install kilo");
-    eprintln!("  herdr integration install hermes");
-    eprintln!("  herdr integration install qodercli");
-    eprintln!("  herdr integration install qwen");
-    eprintln!("  herdr integration install letta");
-    eprintln!("  herdr integration install cursor");
-    eprintln!("  herdr integration install mastracode");
-    eprintln!("  herdr integration install antigravity-cli");
-    eprintln!("  herdr integration install grok");
-    eprintln!("  herdr integration uninstall pi");
-    eprintln!("  herdr integration uninstall omp");
-    eprintln!("  herdr integration uninstall claude");
-    eprintln!("  herdr integration uninstall codex");
-    eprintln!("  herdr integration uninstall copilot");
-    eprintln!("  herdr integration uninstall devin");
-    eprintln!("  herdr integration uninstall droid");
-    eprintln!("  herdr integration uninstall kimi");
-    eprintln!("  herdr integration uninstall opencode");
-    eprintln!("  herdr integration uninstall kilo");
-    eprintln!("  herdr integration uninstall hermes");
-    eprintln!("  herdr integration uninstall qodercli");
-    eprintln!("  herdr integration uninstall qwen");
-    eprintln!("  herdr integration uninstall letta");
-    eprintln!("  herdr integration uninstall cursor");
-    eprintln!("  herdr integration uninstall mastracode");
-    eprintln!("  herdr integration uninstall antigravity-cli");
-    eprintln!("  herdr integration uninstall grok");
-    eprintln!("  herdr integration status [--outdated-only]");
+    eprintln!("vimeflow integration commands:");
+    eprintln!("  vimeflow integration install pi");
+    eprintln!("  vimeflow integration install omp");
+    eprintln!("  vimeflow integration install claude");
+    eprintln!("  vimeflow integration install codex");
+    eprintln!("  vimeflow integration install copilot");
+    eprintln!("  vimeflow integration install devin");
+    eprintln!("  vimeflow integration install droid");
+    eprintln!("  vimeflow integration install kimi");
+    eprintln!("  vimeflow integration install opencode");
+    eprintln!("  vimeflow integration install kilo");
+    eprintln!("  vimeflow integration install hermes");
+    eprintln!("  vimeflow integration install qodercli");
+    eprintln!("  vimeflow integration install qwen");
+    eprintln!("  vimeflow integration install letta");
+    eprintln!("  vimeflow integration install cursor");
+    eprintln!("  vimeflow integration install mastracode");
+    eprintln!("  vimeflow integration install antigravity-cli");
+    eprintln!("  vimeflow integration install grok");
+    eprintln!("  vimeflow integration uninstall pi");
+    eprintln!("  vimeflow integration uninstall omp");
+    eprintln!("  vimeflow integration uninstall claude");
+    eprintln!("  vimeflow integration uninstall codex");
+    eprintln!("  vimeflow integration uninstall copilot");
+    eprintln!("  vimeflow integration uninstall devin");
+    eprintln!("  vimeflow integration uninstall droid");
+    eprintln!("  vimeflow integration uninstall kimi");
+    eprintln!("  vimeflow integration uninstall opencode");
+    eprintln!("  vimeflow integration uninstall kilo");
+    eprintln!("  vimeflow integration uninstall hermes");
+    eprintln!("  vimeflow integration uninstall qodercli");
+    eprintln!("  vimeflow integration uninstall qwen");
+    eprintln!("  vimeflow integration uninstall letta");
+    eprintln!("  vimeflow integration uninstall cursor");
+    eprintln!("  vimeflow integration uninstall mastracode");
+    eprintln!("  vimeflow integration uninstall antigravity-cli");
+    eprintln!("  vimeflow integration uninstall grok");
+    eprintln!("  vimeflow integration status [--outdated-only]");
 }

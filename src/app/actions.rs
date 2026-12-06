@@ -4290,7 +4290,7 @@ mod tests {
 
         let updates = state.handle_app_event(AppEvent::UpdateReady {
             version: "0.5.0".into(),
-            install_command: "herdr update".into(),
+            install_command: "vimeflow update".into(),
         });
 
         assert!(updates.is_empty());

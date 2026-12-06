@@ -300,7 +300,7 @@ fn headless_api_request_drains_all_pending_internal_events_before_reading_state(
             .event_tx
             .try_send(AppEvent::UpdateReady {
                 version: format!("4.0.{i}"),
-                install_command: "herdr install".into(),
+                install_command: "vimeflow install".into(),
             })
             .unwrap();
     }
@@ -7450,7 +7450,7 @@ fn update_notification_reaches_client_shell_independent_of_delivery() {
 
     let changed = server.handle_internal_event_with_forwarding(AppEvent::UpdateReady {
         version: "9.9.9".to_string(),
-        install_command: "herdr update".into(),
+        install_command: "vimeflow update".into(),
     });
 
     assert!(changed);
@@ -7487,7 +7487,7 @@ fn update_notification_is_semantic_for_system_delivery() {
 
     let changed = server.handle_internal_event_with_forwarding(AppEvent::UpdateReady {
         version: "9.9.9".to_string(),
-        install_command: "herdr update".into(),
+        install_command: "vimeflow update".into(),
     });
 
     assert!(changed);

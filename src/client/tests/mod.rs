@@ -528,7 +528,7 @@ fn client_error_display_connection_failed() {
         "should mention connection failure: {msg}"
     );
     assert!(
-        msg.contains("herdr server"),
+        msg.contains("vimeflow server"),
         "should suggest starting server: {msg}"
     );
 }

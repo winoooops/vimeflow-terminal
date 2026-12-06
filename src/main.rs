@@ -470,7 +470,7 @@ fn random_nested_message() -> &'static str {
 
 fn exit_if_nested_disabled(config: &config::Config) {
     if should_block_nested(config) {
-        eprintln!("\x1b[1merror:\x1b[0m nested herdr is disabled by default.");
+        eprintln!("\x1b[1merror:\x1b[0m nested vimeflow is disabled by default.");
         eprintln!("see configuration if you want to enable it.");
         eprintln!();
         eprintln!("\x1b[2m\"{}\"\x1b[0m", random_nested_message());
@@ -513,7 +513,7 @@ fn main() -> io::Result<()> {
         Ok(args) => args,
         Err(err) => {
             eprintln!("error: {err}");
-            eprintln!("run 'herdr --help' for usage");
+            eprintln!("run 'vimeflow --help' for usage");
             std::process::exit(2);
         }
     };
@@ -528,7 +528,7 @@ fn main() -> io::Result<()> {
         Ok(args) => args,
         Err(err) => {
             eprintln!("error: {err}");
-            eprintln!("run 'herdr --help' for usage");
+            eprintln!("run 'vimeflow --help' for usage");
             std::process::exit(2);
         }
     };
@@ -536,7 +536,7 @@ fn main() -> io::Result<()> {
         Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("error: {err}");
-            eprintln!("run 'herdr --help' for usage");
+            eprintln!("run 'vimeflow --help' for usage");
             std::process::exit(2);
         }
     };
@@ -551,7 +551,7 @@ fn main() -> io::Result<()> {
         })
     {
         eprintln!("error: --remote can only be used with the default launch command");
-        eprintln!("run 'herdr --help' for usage");
+        eprintln!("run 'vimeflow --help' for usage");
         std::process::exit(2);
     }
 
@@ -586,7 +586,7 @@ fn main() -> io::Result<()> {
             }
             Err(err) => {
                 eprintln!("{err}");
-                eprintln!("usage: herdr update [--handoff]");
+                eprintln!("usage: vimeflow update [--handoff]");
                 std::process::exit(2);
             }
         };
@@ -605,93 +605,93 @@ fn main() -> io::Result<()> {
 
     if args.iter().any(|a| a == "--help" || a == "-h") {
         platform::begin_cli_output();
-        println!("herdr — terminal workspace manager for AI coding agents");
+        println!("vimeflow — terminal workspace manager for AI coding agents");
         println!();
-        println!("Usage: herdr [options]");
-        println!("       herdr --session <name> [options]");
-        println!("       herdr --machine <label-or-id> <command>");
-        println!("       herdr --remote <ssh-target> [--session <name>]");
-        println!("       herdr session attach <name>");
-        println!("       herdr completion zsh");
-        println!("       herdr update [--handoff]");
-        println!("       herdr channel set <stable|preview>");
-        println!("       herdr machine <subcommand> ...");
-        println!("       herdr server stop");
-        println!("       herdr server reload-config");
-        println!("       herdr api <subcommand> ...");
-        println!("       herdr completion <shell>");
-        println!("       herdr config <subcommand> ...");
-        println!("       herdr channel <subcommand> ...");
-        println!("       herdr workspace <subcommand> ...");
-        println!("       herdr worktree <subcommand> ...");
-        println!("       herdr tab <subcommand> ...");
-        println!("       herdr notification <subcommand> ...");
-        println!("       herdr agent <subcommand> ...");
-        println!("       herdr pane <subcommand> ...");
-        println!("       herdr session <subcommand> ...");
-        println!("       herdr integration <subcommand> ...");
+        println!("Usage: vimeflow [options]");
+        println!("       vimeflow --session <name> [options]");
+        println!("       vimeflow --machine <label-or-id> <command>");
+        println!("       vimeflow --remote <ssh-target> [--session <name>]");
+        println!("       vimeflow session attach <name>");
+        println!("       vimeflow completion zsh");
+        println!("       vimeflow update [--handoff]");
+        println!("       vimeflow channel set <stable|preview>");
+        println!("       vimeflow machine <subcommand> ...");
+        println!("       vimeflow server stop");
+        println!("       vimeflow server reload-config");
+        println!("       vimeflow api <subcommand> ...");
+        println!("       vimeflow completion <shell>");
+        println!("       vimeflow config <subcommand> ...");
+        println!("       vimeflow channel <subcommand> ...");
+        println!("       vimeflow workspace <subcommand> ...");
+        println!("       vimeflow worktree <subcommand> ...");
+        println!("       vimeflow tab <subcommand> ...");
+        println!("       vimeflow notification <subcommand> ...");
+        println!("       vimeflow agent <subcommand> ...");
+        println!("       vimeflow pane <subcommand> ...");
+        println!("       vimeflow session <subcommand> ...");
+        println!("       vimeflow integration <subcommand> ...");
         println!();
         println!("Common commands:");
         for (command, description) in [
-            ("herdr", "Launch or attach to the persistent session"),
+            ("vimeflow", "Launch or attach to the persistent session"),
             (
-                "herdr status [server|client]",
+                "vimeflow status [server|client]",
                 "Show local client and running server status",
             ),
-            ("herdr update", "Download and install the latest version"),
-            ("herdr completion zsh", "Generate shell completions for zsh"),
+            ("vimeflow update", "Download and install the latest version"),
+            ("vimeflow completion zsh", "Generate shell completions for zsh"),
             (
-                "herdr server stop",
+                "vimeflow server stop",
                 "Stop the running server via the API socket",
             ),
             (
-                "herdr channel set <stable|preview>",
+                "vimeflow channel set <stable|preview>",
                 "Choose the stable or preview update channel",
             ),
             (
-                "herdr server reload-config",
+                "vimeflow server reload-config",
                 "Reload config.toml in the running server",
             ),
             (
-                "herdr config reset-keys",
+                "vimeflow config reset-keys",
                 "Back up config.toml and remove custom keybindings",
             ),
             (
-                "herdr channel <subcommand>",
+                "vimeflow channel <subcommand>",
                 "Manage the stable or preview update channel",
             ),
-            ("herdr machine <subcommand>", "Manage saved SSH machines"),
+            ("vimeflow machine <subcommand>", "Manage saved SSH machines"),
             (
-                "herdr api <subcommand>",
+                "vimeflow api <subcommand>",
                 "Inspect socket API metadata and live runtime state",
             ),
             (
-                "herdr workspace <subcommand>",
+                "vimeflow workspace <subcommand>",
                 "Workspace helpers over the socket API",
             ),
             (
-                "herdr worktree <subcommand>",
+                "vimeflow worktree <subcommand>",
                 "Git worktree helpers over the socket API",
             ),
-            ("herdr tab <subcommand>", "Tab helpers over the socket API"),
+            ("vimeflow tab <subcommand>", "Tab helpers over the socket API"),
             (
-                "herdr notification <subcommand>",
+                "vimeflow notification <subcommand>",
                 "Notification helpers over the socket API",
             ),
             (
-                "herdr agent <subcommand>",
+                "vimeflow agent <subcommand>",
                 "Agent/terminal helpers over the socket API",
             ),
             (
-                "herdr pane <subcommand>",
+                "vimeflow pane <subcommand>",
                 "Pane control helpers over the socket API",
             ),
             (
-                "herdr session <subcommand>",
+                "vimeflow session <subcommand>",
                 "Manage named persistent sessions",
             ),
             (
-                "herdr integration <subcommand>",
+                "vimeflow integration <subcommand>",
                 "Manage built-in agent integrations",
             ),
         ] {
@@ -699,7 +699,7 @@ fn main() -> io::Result<()> {
         }
         println!();
         println!("Advanced commands:");
-        println!("  {:<32} Run as headless server", "herdr server");
+        println!("  {:<32} Run as headless server", "vimeflow server");
         println!();
         println!("Options:");
         println!("  --session <name>    Use or create a named persistent session");
@@ -724,7 +724,7 @@ fn main() -> io::Result<()> {
 
     if args.iter().any(|a| a == "--version" || a == "-V") {
         platform::begin_cli_output();
-        println!("herdr {}", crate::build_info::version());
+        println!("vimeflow {}", crate::build_info::version());
         return Ok(());
     }
 
@@ -757,7 +757,7 @@ fn main() -> io::Result<()> {
         let arg_name = arg.split_once('=').map(|(name, _)| name).unwrap_or(arg);
         if arg.starts_with('-') && !known_flags.contains(&arg_name) {
             eprintln!("unknown option: {arg}");
-            eprintln!("run 'herdr --help' for usage");
+            eprintln!("run 'vimeflow --help' for usage");
             std::process::exit(2);
         }
         if !arg.starts_with('-')
@@ -779,7 +779,7 @@ fn main() -> io::Result<()> {
             .contains(&arg.as_str())
         {
             eprintln!("unknown command: {arg}");
-            eprintln!("run 'herdr --help' for usage");
+            eprintln!("run 'vimeflow --help' for usage");
             std::process::exit(2);
         }
     }
@@ -867,17 +867,17 @@ mod tests {
 
     #[test]
     fn args_as_utf8_passes_through_valid_arguments() {
-        let args = ["herdr", "pane", "get", "pane-1"].map(std::ffi::OsString::from);
+        let args = ["vimeflow", "pane", "get", "pane-1"].map(std::ffi::OsString::from);
         assert_eq!(
             args_as_utf8(args).unwrap(),
-            ["herdr", "pane", "get", "pane-1"]
+            ["vimeflow", "pane", "get", "pane-1"]
         );
     }
 
     #[test]
     fn args_as_utf8_reports_the_offending_argument_instead_of_panicking() {
         let args = vec![
-            std::ffi::OsString::from("herdr"),
+            std::ffi::OsString::from("vimeflow"),
             std::ffi::OsString::from("pane"),
             invalid_utf8_arg(),
         ];

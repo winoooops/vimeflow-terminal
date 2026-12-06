@@ -978,7 +978,7 @@ fn coalesced_release_notes_open_and_mouse_uses_current_geometry() {
     };
     let metrics = crate::ui::release_notes_scroll_metrics(
         &notes,
-        "herdr update",
+        "vimeflow update",
         stack.content,
         &state.config.palette,
     );

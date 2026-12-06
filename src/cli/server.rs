@@ -263,16 +263,16 @@ fn parse_live_handoff_params(args: &[String]) -> Option<ServerLiveHandoffParams>
 }
 
 fn print_server_help() {
-    eprintln!("herdr server commands:");
-    eprintln!("  herdr server                run as headless server");
+    eprintln!("vimeflow server commands:");
+    eprintln!("  vimeflow server                run as headless server");
     #[cfg(windows)]
-    eprintln!("  herdr server --allow-unelevated-clients  allow ordinary same-account clients to control an elevated server");
-    eprintln!("  herdr server stop           stop the running server via the API socket");
-    eprintln!("  herdr server live-handoff   hand off live panes to a new local server");
-    eprintln!("  herdr server reload-config  reload config.toml in the running server");
-    eprintln!("  herdr server agent-manifests [--json]  show agent detection manifest status");
-    eprintln!("  herdr server update-agent-manifests [--json]  fetch and reload agent detection manifests");
-    eprintln!("  herdr server reload-agent-manifests  reload agent detection manifests in the running server");
+    eprintln!("  vimeflow server --allow-unelevated-clients  allow ordinary same-account clients to control an elevated server");
+    eprintln!("  vimeflow server stop           stop the running server via the API socket");
+    eprintln!("  vimeflow server live-handoff   hand off live panes to a new local server");
+    eprintln!("  vimeflow server reload-config  reload config.toml in the running server");
+    eprintln!("  vimeflow server agent-manifests [--json]  show agent detection manifest status");
+    eprintln!("  vimeflow server update-agent-manifests [--json]  fetch and reload agent detection manifests");
+    eprintln!("  vimeflow server reload-agent-manifests  reload agent detection manifests in the running server");
 }
 
 #[cfg(test)]

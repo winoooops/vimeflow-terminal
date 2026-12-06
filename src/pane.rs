@@ -6686,7 +6686,7 @@ mod tests {
 
         tx.try_send(AppEvent::UpdateReady {
             version: "9.9.9".into(),
-            install_command: "herdr update".into(),
+            install_command: "vimeflow update".into(),
         })
         .unwrap();
 

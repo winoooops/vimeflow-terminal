@@ -261,7 +261,7 @@ fn channel_set_install_action(
 }
 
 fn print_channel_help() {
-    eprintln!("herdr channel commands:");
+    eprintln!("vimeflow channel commands:");
     eprintln!("  herdr channel show                  print the configured update channel");
     eprintln!("  herdr channel set <stable|preview>  choose the update channel");
 }
@@ -1028,13 +1028,13 @@ fn print_session_error(code: &str, message: &str) {
 }
 
 fn print_config_help() {
-    eprintln!("herdr config commands:");
+    eprintln!("vimeflow config commands:");
     eprintln!("  herdr config check  validate config.toml and print diagnostics");
     eprintln!("  herdr config reset-keys  back up config.toml and remove custom keybindings");
 }
 
 fn print_terminal_help() {
-    eprintln!("herdr terminal commands:");
+    eprintln!("vimeflow terminal commands:");
     eprintln!("  herdr terminal attach <terminal_id> [--takeover]");
     eprintln!("  herdr terminal session control <target> [--takeover] [--cols N] [--rows N]");
     eprintln!("  herdr terminal session observe <target> [--cols N] [--rows N]");
@@ -1044,7 +1044,7 @@ fn print_terminal_help() {
 }
 
 fn print_session_help() {
-    eprintln!("herdr session commands:");
+    eprintln!("vimeflow session commands:");
     eprintln!("  herdr session list [--json]");
     eprintln!("  herdr session attach <name>");
     eprintln!("  herdr session stop <name> [--json]");
