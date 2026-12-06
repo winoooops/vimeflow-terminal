@@ -681,7 +681,9 @@ mv "$HERDR_PLUGIN_ROOT/result-$kind.tmp" "$HERDR_PLUGIN_ROOT/result-$kind"
         .unwrap()
         .file_name()
         .unwrap();
-    let legacy_root = config_home.join("vimeflow-dev/plugins/github").join(component);
+    let legacy_root = config_home
+        .join("vimeflow-dev/plugins/github")
+        .join(component);
     fs::create_dir_all(legacy_root.parent().unwrap()).unwrap();
     fs::rename(&installed_root, &legacy_root).unwrap();
     entries[0]["plugin_root"] = serde_json::json!(legacy_root);

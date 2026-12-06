@@ -127,7 +127,10 @@ fn spawn_server_with_config(
     cmd.env("XDG_RUNTIME_DIR", runtime_dir);
     cmd.env("HERDR_SOCKET_PATH", api_socket_path);
     cmd.env_remove("HERDR_CLIENT_SOCKET_PATH");
-    cmd.env("HERDR_CONFIG_PATH", config_home.join("vimeflow-dev/config.toml"));
+    cmd.env(
+        "HERDR_CONFIG_PATH",
+        config_home.join("vimeflow-dev/config.toml"),
+    );
     cmd.env("SHELL", "/bin/sh");
     cmd.env_remove("HERDR_ENV");
 
