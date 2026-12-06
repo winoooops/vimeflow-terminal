@@ -607,7 +607,7 @@ fn client_error_display_detached_remote_reattach_hint_takes_precedence() {
     let _guard = env_lock().lock().unwrap();
     let _remote_env = EnvVarGuard::set(
         crate::remote::REATTACH_COMMAND_ENV_VAR,
-        "herdr --remote host --session work",
+        "vimeflow --remote host --session work",
     );
     let _session_env = EnvVarGuard::set(crate::session::SESSION_ENV_VAR, "work");
     let err = ClientError::ServerShutdown {
@@ -637,7 +637,7 @@ fn client_error_display_remote_connection_lost_has_reattach_hint() {
     let _guard = env_lock().lock().unwrap();
     let _remote_env = EnvVarGuard::set(
         crate::remote::REATTACH_COMMAND_ENV_VAR,
-        "herdr --remote host --session work",
+        "vimeflow --remote host --session work",
     );
     let err = ClientError::ConnectionLost(io::Error::new(io::ErrorKind::BrokenPipe, "broken pipe"));
     let msg = err.to_string();
