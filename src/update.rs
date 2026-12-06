@@ -1677,7 +1677,11 @@ fn wait_for_server_shutdown_at(socket_path: &Path, timeout: Duration) -> Result<
 
 #[cfg(not(windows))]
 fn stop_running_server_for_update(plan: &RunningServerUpdatePlan) -> Result<(), String> {
-    eprintln!("stopping vimeflow {} {}...", plan.target_noun(), plan.label());
+    eprintln!(
+        "stopping vimeflow {} {}...",
+        plan.target_noun(),
+        plan.label()
+    );
     stop_server_via_api_at(plan.socket_path(), SERVER_STOP_RESPONSE_TIMEOUT)?;
     wait_for_server_shutdown_at(plan.socket_path(), SERVER_HANDOFF_CONFIRM_TIMEOUT)?;
     Ok(())
@@ -2143,7 +2147,9 @@ pub fn self_update(options: SelfUpdateOptions) -> Result<Version, String> {
     }
 
     if running_inside_herdr() {
-        return Err("run `vimeflow update` outside vimeflow after detaching from the session".into());
+        return Err(
+            "run `vimeflow update` outside vimeflow after detaching from the session".into(),
+        );
     }
 
     eprintln!("checking {} channel for updates...", channel.as_str());
