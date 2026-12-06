@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, num::NonZeroUsize};
+use std::{collections::BTreeSet, num::NonZeroU64, num::NonZeroUsize};
 
 use crossterm::event::KeyModifiers;
 use serde::{de, Deserialize, Deserializer, Serialize};
@@ -311,10 +311,12 @@ pub fn validated_sidebar_bounds(min: u16, max: u16) -> Option<(u16, u16)> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub agent_watcher: AgentWatcherConfig,
     pub onboarding: Option<bool>,
     pub theme: ThemeConfig,
     pub terminal: TerminalConfig,
     pub session: SessionConfig,
+    pub title_sync: TitleSyncConfig,
     pub server: ServerConfig,
     pub update: UpdateConfig,
     pub keys: KeysConfig,
@@ -323,6 +325,34 @@ pub struct Config {
     pub advanced: AdvancedConfig,
     pub experimental: ExperimentalConfig,
     pub remote: RemoteConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct AgentWatcherConfig {
+    pub enabled: bool,
+}
+
+impl Default for AgentWatcherConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct TitleSyncConfig {
+    pub enabled: bool,
+    pub interval_ms: NonZeroU64,
+}
+
+impl Default for TitleSyncConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_ms: NonZeroU64::new(1_000).unwrap_or(NonZeroU64::MIN),
+        }
+    }
 }
 
 #[derive(Debug)]
