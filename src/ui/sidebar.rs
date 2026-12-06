@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 mod tokens;
 
 use ratatui::{
@@ -66,35 +65,6 @@ pub(crate) fn expanded_sidebar_sections(area: Rect, split_ratio: f32) -> (Rect, 
     )
 }
 
-#[allow(dead_code)]
-const AGENT_PANEL_HEADER_ROWS: u16 = 3;
-
-#[allow(dead_code)]
-pub(crate) fn agent_panel_body_rect(area: Rect, has_scrollbar: bool) -> Rect {
-    if area.width == 0 || area.height <= AGENT_PANEL_HEADER_ROWS {
-        return Rect::default();
-    }
-
-    let body_y = area.y.saturating_add(AGENT_PANEL_HEADER_ROWS);
-    let body_height = (area.y + area.height).saturating_sub(body_y);
-    let body_width = area.width.saturating_sub(u16::from(has_scrollbar));
-    Rect::new(area.x, body_y, body_width, body_height)
-}
-
-#[allow(dead_code)]
-pub(crate) fn agent_panel_items_rect(
-    _app: &crate::app::state::AppState,
-    area: Rect,
-    has_scrollbar: bool,
-) -> Rect {
-    let mut body = agent_panel_body_rect(area, has_scrollbar);
-    if _app.agents_view == crate::config::AgentsViewConfig::Cards && _app.agents_hide_idle {
-        // Reserve a row for the hidden-idle-agents indicator when applicable.
-        body.height = body.height.saturating_sub(1);
-    }
-    body
-}
-
 pub(crate) fn sidebar_section_divider_rect(area: Rect, split_ratio: f32) -> Rect {
     let content = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
     if content.width == 0 || content.height < 6 {
@@ -130,9 +100,6 @@ pub(crate) fn agent_panel_entries_from(
         })
         .collect();
     crate::app::agent_view::apply_agent_view(app, &mut entries);
-    if app.agents_view == crate::config::AgentsViewConfig::Cards && app.agents_hide_idle {
-        entries.retain(|entry| entry.state != AgentState::Idle || !entry.seen);
-    }
     entries
 }
 
@@ -252,9 +219,7 @@ pub(crate) fn resolved_token_spans(
             let previous = &resolved[visible_indices[position - 1]];
             spans.push(Span::styled(
                 tokens::separator(previous, token),
-                Style::default()
-                    .fg(palette.overlay0)
-                    .add_modifier(Modifier::DIM),
+                Style::default().fg(palette.overlay0),
             ));
         }
         match &token.kind {

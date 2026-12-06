@@ -1,7 +1,22 @@
-// Modified from herdr by the vimeflow project — see FORK.md
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::*;
+
+fn sort_json_keys(value: &serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Object(map) => {
+            let sorted: BTreeMap<String, serde_json::Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), sort_json_keys(v)))
+                .collect();
+            serde_json::Value::Object(sorted.into_iter().collect())
+        }
+        serde_json::Value::Array(arr) => {
+            serde_json::Value::Array(arr.iter().map(sort_json_keys).collect())
+        }
+        other => other.clone(),
+    }
+}
 
 fn protocol_schema_entry<T: schemars::JsonSchema>(name: &str) -> serde_json::Value {
     let mut schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
@@ -182,9 +197,10 @@ fn bundled_protocol_schema_refs_resolve_inside_bundle() {
 
 #[test]
 fn generated_protocol_schema_artifact_is_current() {
-    let mut schema = protocol_schema_document();
-    schema.sort_all_objects();
-    let actual = format!("{}\n", serde_json::to_string_pretty(&schema).unwrap());
+    let actual = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&sort_json_keys(&protocol_schema_document())).unwrap()
+    );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("docs/next/api/herdr-api.schema.json");
 
@@ -200,9 +216,15 @@ fn generated_protocol_schema_artifact_is_current() {
             path.display()
         )
     });
+    let expected_sorted = {
+        let val: serde_json::Value = serde_json::from_str(&expected).unwrap();
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&sort_json_keys(&val)).unwrap()
+        )
+    };
     assert_eq!(
-        expected,
-        actual,
+        expected_sorted, actual,
         "generated API schema artifact is stale; run `HERDR_UPDATE_API_SCHEMA=1 just test-one generated_protocol_schema_artifact_is_current`"
     );
 }
@@ -354,12 +376,12 @@ fn client_window_title_requests_round_trip() {
     let set = Request {
         id: "req_title_set".into(),
         method: Method::ClientWindowTitleSet(ClientWindowTitleSetParams {
-            title: "herdr api".into(),
+            title: "vimeflow api".into(),
         }),
     };
     let json = serde_json::to_value(&set).unwrap();
     assert_eq!(json["method"], "client.window_title.set");
-    assert_eq!(json["params"]["title"], "herdr api");
+    assert_eq!(json["params"]["title"], "vimeflow api");
     let restored: Request = serde_json::from_value(json).unwrap();
     assert_eq!(restored, set);
 
@@ -727,6 +749,7 @@ fn success_response_round_trips() {
                 endpoint_protocol_generation: Some(1),
                 surface_interest: true,
                 health_check: true,
+                ssh_agent_registration: false,
             }),
         },
     };
@@ -826,6 +849,7 @@ fn worktree_request_and_response_round_trip() {
                 focused: true,
                 cwd: Some("/worktrees/herdr/worktree-api".into()),
                 foreground_cwd: None,
+                restore_error: None,
                 label: None,
                 agent: None,
                 title: None,
@@ -1254,6 +1278,7 @@ fn create_response_round_trips_with_root_pane() {
                 focused: false,
                 cwd: Some("/tmp/review".into()),
                 foreground_cwd: None,
+                restore_error: None,
                 label: None,
                 agent: None,
                 title: None,
@@ -1432,4 +1457,28 @@ fn popup_close_request_round_trips() {
 
     assert_eq!(json["method"], "popup.close");
     assert_eq!(json["params"], serde_json::json!({}));
+}
+
+#[test]
+fn pane_link_resolve_round_trips() {
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "id": "hover", "method": "pane.link.resolve",
+        "params": {"pane_id": "pane-1", "viewport_row": 2, "col": 3}
+    }))
+    .unwrap();
+    assert!(matches!(request.method, Method::PaneLinkResolve(_)));
+    let result = ResponseResult::PaneLinkResolved {
+        regions: vec![PaneLinkRegion {
+            row: 2,
+            start_col: 3,
+            end_col: 9,
+        }],
+    };
+    let json = serde_json::to_value(&result).unwrap();
+    assert_eq!(json["type"], "pane_link_resolved");
+    assert_eq!(json["regions"][0]["end_col"], 9);
+    assert_eq!(
+        serde_json::from_value::<ResponseResult>(json).unwrap(),
+        result
+    );
 }

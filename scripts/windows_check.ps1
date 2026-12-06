@@ -32,8 +32,7 @@ function Invoke-CargoWithZigCacheRecovery {
 Invoke-Checked cargo @("fmt", "--check")
 Invoke-CargoWithZigCacheRecovery @(
     "clippy",
-    "--bin",
-    "vimeflow",
+    "--all-targets",
     "--locked",
     "--",
     "-D",
@@ -44,5 +43,5 @@ if ($Mode -eq "lint") {
     return
 }
 
-Invoke-Checked cargo @("test", "--locked")
+Invoke-Checked just @("test")
 Invoke-Checked cargo @("build", "--locked")

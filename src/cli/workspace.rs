@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::HashMap;
 
 use crate::api::schema::{
@@ -243,12 +242,12 @@ fn workspace_close(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn print_workspace_help() {
-    eprintln!("herdr workspace commands:");
-    eprintln!("  herdr workspace list");
-    eprintln!("  herdr workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]");
-    eprintln!("  herdr workspace get <workspace_id>");
-    eprintln!("  herdr workspace focus <workspace_id>");
-    eprintln!("  herdr workspace rename <workspace_id> <label>");
-    eprintln!("  herdr workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
-    eprintln!("  herdr workspace close <workspace_id> [--group]");
+    eprintln!("vimeflow workspace commands:");
+    eprintln!("  vimeflow workspace list");
+    eprintln!("  vimeflow workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]");
+    eprintln!("  vimeflow workspace get <workspace_id>");
+    eprintln!("  vimeflow workspace focus <workspace_id>");
+    eprintln!("  vimeflow workspace rename <workspace_id> <label>");
+    eprintln!("  vimeflow workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
+    eprintln!("  vimeflow workspace close <workspace_id> [--group]");
 }

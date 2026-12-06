@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use std::io::Write;
 
 use clap::{Arg, ArgAction, ArgGroup, Command, ValueHint};
@@ -13,6 +12,7 @@ pub(super) fn command() -> Command {
         .disable_version_flag(true)
         .arg(help_flag())
         .arg(option("session", "NAME").help("Use or create a named persistent session"))
+        .arg(option("machine", "LABEL-OR-ID").help("Run an API command on a saved SSH machine"))
         .arg(option("remote", "TARGET").help("Attach through SSH to a remote Herdr server"))
         .arg(
             option("remote-keybindings", "MODE")
@@ -45,7 +45,6 @@ pub(super) fn command() -> Command {
         .subcommand(pane_command())
         .subcommand(terminal_command())
         .subcommand(session_command())
-        .subcommand(watcher_command())
         .subcommand(integration_command())
         .subcommand(plugin_command());
     configure_help(command, 0)
@@ -93,8 +92,6 @@ fn write_requested_help(
     let mut root = command();
     root.build();
     let mut selected = &mut root;
-    // Drives `set_bin_name` below, so this is the program name every
-    // subcommand's `Usage:` line shows.
     let mut path = vec!["vimeflow".to_string()];
     for segment in &args[1..help_index] {
         if selected.find_subcommand(segment).is_none() {
@@ -160,7 +157,7 @@ fn channel_command() -> Command {
 }
 
 fn server_command() -> Command {
-    Command::new("server")
+    let command = Command::new("server")
         .about("Run or control the headless server")
         .subcommand(Command::new("stop").about("Stop the running server"))
         .subcommand(Command::new("reload-config").about("Reload config in the running server"))
@@ -177,7 +174,13 @@ fn server_command() -> Command {
         .subcommand(
             Command::new("reload-agent-manifests")
                 .about("Reload local agent detection manifest overrides"),
-        )
+        );
+    #[cfg(windows)]
+    let command = command.arg(
+        flag("allow-unelevated-clients")
+            .help("Allow ordinary same-account clients to control this elevated server"),
+    );
+    command
 }
 
 fn api_command() -> Command {
@@ -431,7 +434,7 @@ fn agent_command() -> Command {
                         .last(true),
                 )
                 .after_help(
-                    "The pane must be at its interactive shell prompt. Success means the expected agent was detected in the same terminal and is ready for input.\n\nnext: herdr agent prompt <TARGET> <TEXT> --wait",
+                    "The pane must be at its interactive shell prompt. Success means the expected agent was detected in the same terminal and is ready for input.\n\nnext: vimeflow agent prompt <TARGET> <TEXT> --wait",
                 ),
         )
         .subcommand(
@@ -587,7 +590,7 @@ fn pane_command() -> Command {
                 .arg(required("pane_id", "PANE_ID"))
                 .arg(required("text", "TEXT"))
                 .after_help(
-                    "next: herdr pane run <PANE_ID> <COMMAND> sends text and Enter in one call",
+                    "next: vimeflow pane run <PANE_ID> <COMMAND> sends text and Enter in one call",
                 ),
         )
         .subcommand(
@@ -649,6 +652,7 @@ fn report_agent_command() -> Command {
         .arg(option("seq", "N"))
         .arg(option("agent-session-id", "ID"))
         .arg(path_option("agent-session-path", "PATH"))
+        .arg(resume_argv_arg())
 }
 
 fn report_agent_session_command() -> Command {
@@ -661,6 +665,15 @@ fn report_agent_session_command() -> Command {
         .arg(option("agent-session-id", "ID"))
         .arg(path_option("agent-session-path", "PATH"))
         .arg(option("session-start-source", "SOURCE"))
+        .arg(resume_argv_arg())
+}
+
+fn resume_argv_arg() -> Arg {
+    Arg::new("resume_argv")
+        .value_name("RESUME_ARG")
+        .num_args(0..)
+        .last(true)
+        .help("Command that resumes this session after a Herdr restart; starts with a plain command name")
 }
 
 fn release_agent_command() -> Command {
@@ -774,27 +787,6 @@ fn integration_command() -> Command {
         )
 }
 
-fn watcher_command() -> Command {
-    Command::new("watcher")
-        .about("Inspect and configure the built-in agent watcher")
-        .subcommand(Command::new("status").about("Show daemon liveness and bound agents"))
-        .subcommand(Command::new("doctor").about("Diagnose watcher and plugin coexistence"))
-        .subcommand(Command::new("sidebar").about("Open the watcher sidebar in this terminal"))
-        .subcommand(
-            Command::new("claude-bridge")
-                .about("Manage the Claude Code bridge")
-                .subcommand(Command::new("enable").about("Install the Claude Code bridge"))
-                .subcommand(Command::new("disable").about("Remove the Claude Code bridge")),
-        )
-        .subcommand(
-            Command::new("kimi-consent")
-                .about("Manage Kimi network-usage consent")
-                .subcommand(Command::new("on").about("Enable Kimi network usage"))
-                .subcommand(Command::new("off").about("Disable Kimi network usage"))
-                .subcommand(Command::new("status").about("Show Kimi network-usage consent")),
-        )
-}
-
 fn plugin_command() -> Command {
     Command::new("plugin")
         .about("Install and run workflow plugins")
@@ -814,6 +806,17 @@ fn plugin_command() -> Command {
             Command::new("uninstall")
                 .about("Uninstall a plugin")
                 .arg(required("plugin", "PLUGIN")),
+        )
+        .subcommand(
+            Command::new("update")
+                .about("Update GitHub-installed plugins")
+                .arg(Arg::new("plugins").value_name("PLUGIN").num_args(0..))
+                .arg(
+                    Arg::new("yes")
+                        .short('y')
+                        .long("yes")
+                        .action(ArgAction::SetTrue),
+                ),
         )
         .subcommand(
             Command::new("link")
@@ -919,10 +922,12 @@ fn integration_target_arg() -> Arg {
 }
 
 fn integration_target_values() -> Vec<&'static str> {
-    crate::api::schema::IntegrationTarget::ALL
+    let mut values: Vec<&'static str> = crate::api::schema::IntegrationTarget::ALL
         .into_iter()
         .map(crate::integration::integration_target_label)
-        .collect()
+        .collect();
+    values.extend_from_slice(crate::integration::EXPERIMENTAL_INTEGRATION_TARGET_LABELS);
+    values
 }
 
 fn id_command(name: &'static str, id: &'static str, about: &'static str) -> Command {
@@ -1102,19 +1107,19 @@ mod tests {
 
         for path in paths {
             for flag in ["-h", "--help"] {
-                let mut args = vec!["vimeflow".to_string()];
+                let mut args = vec!["herdr".to_string()];
                 args.extend(path.iter().cloned());
                 args.push(flag.to_string());
                 let mut output = Vec::new();
                 assert!(
                     super::write_requested_help(&args, &mut output, || {}).unwrap(),
-                    "help was not handled for vimeflow {} {flag}",
+                    "help was not handled for herdr {} {flag}",
                     path.join(" ")
                 );
                 let output = String::from_utf8(output).unwrap();
                 assert!(
                     output.contains(&format!("Usage: vimeflow {}", path.join(" "))),
-                    "unexpected help for vimeflow {}: {output}",
+                    "unexpected help for herdr {}: {output}",
                     path.join(" ")
                 );
             }
@@ -1145,6 +1150,15 @@ mod tests {
     fn spec_matches_all_integration_targets() {
         let cmd = super::command();
         let install = command_path(&cmd, &["integration", "install"]);
+        let mut expected: Vec<String> = crate::api::schema::IntegrationTarget::ALL
+            .map(crate::integration::integration_target_label)
+            .map(str::to_string)
+            .to_vec();
+        expected.extend(
+            crate::integration::EXPERIMENTAL_INTEGRATION_TARGET_LABELS
+                .iter()
+                .map(|label| (*label).to_string()),
+        );
         assert_eq!(
             argument(install, "target")
                 .get_value_parser()
@@ -1152,9 +1166,7 @@ mod tests {
                 .unwrap()
                 .map(|value| value.get_name().to_string())
                 .collect::<Vec<_>>(),
-            crate::api::schema::IntegrationTarget::ALL
-                .map(crate::integration::integration_target_label)
-                .map(str::to_string)
+            expected
         );
     }
 
@@ -1236,7 +1248,7 @@ mod tests {
             let worktree_command = command_path(&cmd, &["worktree", subcommand]);
             assert!(
                 !has_option(worktree_command, "json"),
-                "herdr worktree {subcommand} should not advertise --json"
+                "vimeflow worktree {subcommand} should not advertise --json"
             );
         }
     }
@@ -1361,14 +1373,14 @@ mod tests {
             "agent start dropped its existing after_help: {agent_start}"
         );
         assert!(
-            agent_start.contains("next: herdr agent prompt <TARGET> <TEXT> --wait"),
+            agent_start.contains("next: vimeflow agent prompt <TARGET> <TEXT> --wait"),
             "agent start is missing its next-step hint: {agent_start}"
         );
 
         let pane_send_text = long_help(&["pane", "send-text"]);
         assert!(
             pane_send_text.contains(
-                "next: herdr pane run <PANE_ID> <COMMAND> sends text and Enter in one call"
+                "next: vimeflow pane run <PANE_ID> <COMMAND> sends text and Enter in one call"
             ),
             "pane send-text is missing its next-step hint: {pane_send_text}"
         );

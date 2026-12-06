@@ -1,5 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
-
 use ratatui::layout::Direction;
 
 use super::super::responses::{encode_error, encode_success};
@@ -117,7 +115,17 @@ impl App {
             crate::api::schema::SplitDirection::Right => Direction::Horizontal,
             crate::api::schema::SplitDirection::Down => Direction::Vertical,
         };
-        let (rows, cols) = self.state.estimate_pane_size();
+        let new_pane_placement = if placement == PluginPanePlacement::Zoomed {
+            crate::ui::NewPanePlacement::ZoomedOverlay
+        } else {
+            crate::ui::NewPanePlacement::Split {
+                ws_idx,
+                target: target_pane,
+                direction,
+                ratio: 0.5,
+            }
+        };
+        let (rows, cols) = self.state.new_pane_size(new_pane_placement);
         let previous_focus = self.state.current_pane_focus_target();
         let Some(ws) = self.state.workspaces.get_mut(ws_idx) else {
             return encode_error(id, "workspace_not_found", "workspace not found");
@@ -125,8 +133,8 @@ impl App {
         let result = ws.split_pane_argv_command(
             target_pane,
             direction,
-            rows.max(4),
-            cols.max(10),
+            rows,
+            cols,
             Some(cwd),
             &pane.command,
             extra_env,
@@ -197,13 +205,13 @@ impl App {
                 Ok(env) => env,
                 Err((code, message)) => return encode_error(id, &code, message),
             };
-        let (rows, cols) = self.state.estimate_pane_size();
+        let (rows, cols) = self.state.new_pane_size(crate::ui::NewPanePlacement::Alone);
         let Some(ws) = self.state.workspaces.get_mut(ws_idx) else {
             return encode_error(id, "workspace_not_found", "workspace not found");
         };
         let (tab_idx, terminal, runtime) = match ws.create_tab_argv_command(
-            rows.max(4),
-            cols.max(10),
+            rows,
+            cols,
             cwd,
             &pane.command,
             extra_env,
@@ -262,7 +270,7 @@ impl App {
             entrypoint.to_string(),
         ));
         env.push(("HERDR_PLUGIN_CONTEXT_JSON".to_string(), context_json));
-        if let Ok(current_exe) = std::env::current_exe() {
+        if let Ok(current_exe) = crate::platform::launch_executable() {
             env.push((
                 "HERDR_BIN_PATH".to_string(),
                 current_exe.display().to_string(),
@@ -298,11 +306,6 @@ impl App {
             },
         );
         if let Some(tab_idx) = created_tab_idx {
-            if self.state.active == Some(ws_idx) {
-                // The inserted tab shifts island indices and page math under any
-                // in-flight animation; snap to settled like the tab API handlers.
-                self.clear_island_animation();
-            }
             if let Some(tab) = self.tab_info(ws_idx, tab_idx) {
                 self.emit_event(crate::api::schema::EventEnvelope {
                     event: crate::api::schema::EventKind::TabCreated,
