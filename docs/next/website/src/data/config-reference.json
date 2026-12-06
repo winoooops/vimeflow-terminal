@@ -1,6 +1,18 @@
 {
   "sections": [
     {
+      "id": "agent_watcher",
+      "title": "Agent Watcher",
+      "keys": [
+        {
+          "key": "agent_watcher.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "Enable the embedded agent watcher daemon for detecting and monitoring AI coding agents."
+        }
+      ]
+    },
+    {
       "id": "general",
       "title": "General",
       "keys": [
@@ -1441,6 +1453,24 @@
           "type": "integer",
           "default": "100",
           "description": "Milliseconds between automatic agent restores after a server restart. The first agent starts without this delay; 0 disables spacing. Does not delay manual launches or explicit terminal attaches. Restart the server to apply."
+        }
+      ]
+    },
+    {
+      "id": "title_sync",
+      "title": "Title Sync",
+      "keys": [
+        {
+          "key": "title_sync.enabled",
+          "type": "boolean",
+          "default": "true",
+          "description": "Automatically sync pane labels with agent session titles read from transcript files."
+        },
+        {
+          "key": "title_sync.interval_ms",
+          "type": "integer",
+          "default": "1000",
+          "description": "Polling interval in milliseconds for reading agent transcript files. Must be greater than zero."
         }
       ]
     },
