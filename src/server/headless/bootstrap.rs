@@ -223,7 +223,7 @@ fn print_ready_message(api_socket: &Path, client_socket: &Path) {
          api socket: {}\n\
          client socket: {}\n\
          logs: {}\n\
-         did you mean to open the Herdr TUI? run `herdr`; you do not need `herdr server`.\n",
+         did you mean to open the Herdr TUI? run `herdr`; you do not need `vimeflow server`.\n",
         api_socket.display(),
         client_socket.display(),
         crate::session::data_dir()

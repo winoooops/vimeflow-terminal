@@ -4302,7 +4302,7 @@ mod tests {
         assert_eq!(toast.title, "v0.5.0 available");
         assert_eq!(
             toast.context,
-            "detach, run `herdr update`, then run Herdr again to reconnect"
+            "detach, run `vimeflow update`, then run Herdr again to reconnect"
         );
     }
 

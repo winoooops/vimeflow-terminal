@@ -121,7 +121,7 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # kitty_graphics = true
 
 [update]
-# Update channel used by background version checks and `herdr update`.
+# Update channel used by background version checks and `vimeflow update`.
 # Stable builds default to "stable". Windows preview builds default to "preview"
 # so existing preview installs stay there until explicitly switched.
 # channel = "stable"
@@ -402,7 +402,7 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # startup_per_agent_delay_ms = 100
 
 [remote]
-# Whether herdr manages the ssh config used for `herdr --remote`.
+# Whether herdr manages the ssh config used for `vimeflow --remote`.
 # When true (default), herdr runs remote ssh through a generated config that
 # includes your ~/.ssh/config first and adds ServerAliveInterval/
 # ServerAliveCountMax as fallbacks (so any keepalive values you set yourself
@@ -639,7 +639,10 @@ fn main() -> io::Result<()> {
                 "Show local client and running server status",
             ),
             ("vimeflow update", "Download and install the latest version"),
-            ("vimeflow completion zsh", "Generate shell completions for zsh"),
+            (
+                "vimeflow completion zsh",
+                "Generate shell completions for zsh",
+            ),
             (
                 "vimeflow server stop",
                 "Stop the running server via the API socket",
@@ -673,7 +676,10 @@ fn main() -> io::Result<()> {
                 "vimeflow worktree <subcommand>",
                 "Git worktree helpers over the socket API",
             ),
-            ("vimeflow tab <subcommand>", "Tab helpers over the socket API"),
+            (
+                "vimeflow tab <subcommand>",
+                "Tab helpers over the socket API",
+            ),
             (
                 "vimeflow notification <subcommand>",
                 "Notification helpers over the socket API",

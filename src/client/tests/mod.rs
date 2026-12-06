@@ -615,7 +615,7 @@ fn client_error_display_detached_remote_reattach_hint_takes_precedence() {
     };
     let msg = err.to_string();
     assert!(
-        msg.contains("Run `herdr --remote host --session work` to reattach"),
+        msg.contains("Run `vimeflow --remote host --session work` to reattach"),
         "should prefer remote reattach command: {msg}"
     );
 }
@@ -650,7 +650,7 @@ fn client_error_display_remote_connection_lost_has_reattach_hint() {
         "should explain possible persistence: {msg}"
     );
     assert!(
-        msg.contains("Run `herdr --remote host --session work` to reattach"),
+        msg.contains("Run `vimeflow --remote host --session work` to reattach"),
         "should show remote reattach command: {msg}"
     );
 }

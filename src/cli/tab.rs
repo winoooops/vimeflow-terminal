@@ -179,7 +179,7 @@ fn print_tab_help() {
     eprintln!("vimeflow tab commands:");
     eprintln!("  vimeflow tab list [--workspace <workspace_id>]");
     eprintln!(
-        "  herdr tab create [--workspace <workspace_id>] [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]"
+        "  vimeflow tab create [--workspace <workspace_id>] [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]"
     );
     eprintln!("  vimeflow tab get <tab_id>");
     eprintln!("  vimeflow tab focus <tab_id>");

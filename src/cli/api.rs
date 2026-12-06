@@ -90,7 +90,7 @@ fn schema_summary_text() -> std::io::Result<String> {
     schemas.sort();
 
     Ok(format!(
-        "Herdr API schema\nprotocol: {}\nschema_version: {}\nschemas: {}\n\nUse `herdr api schema --json` to print the full schema.\nUse `herdr api schema --output PATH` to write it to a file.\n",
+        "Herdr API schema\nprotocol: {}\nschema_version: {}\nschemas: {}\n\nUse `vimeflow api schema --json` to print the full schema.\nUse `vimeflow api schema --output PATH` to write it to a file.\n",
         protocol,
         schema_version,
         schemas.join(", ")
@@ -113,7 +113,7 @@ mod tests {
     fn schema_summary_text_stays_human_sized() {
         let text = super::schema_summary_text().unwrap();
         assert!(text.contains("Herdr API schema"));
-        assert!(text.contains("Use `herdr api schema --json`"));
+        assert!(text.contains("Use `vimeflow api schema --json`"));
         assert!(text.len() < 400);
     }
 }

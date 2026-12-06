@@ -90,7 +90,7 @@ fn agent_explain(args: &[String]) -> std::io::Result<i32> {
             "help" | "--help" | "-h" => {
                 eprintln!("usage: vimeflow agent explain <target> [--json|--verbose]");
                 eprintln!(
-                    "usage: herdr agent explain --file PATH --agent LABEL [--json|--verbose]"
+                    "usage: vimeflow agent explain --file PATH --agent LABEL [--json|--verbose]"
                 );
                 return Ok(0);
             }
@@ -485,7 +485,7 @@ fn agent_focus(args: &[String]) -> std::io::Result<i32> {
 
 fn agent_attach(args: &[String]) -> std::io::Result<i32> {
     let (target, takeover) =
-        match super::parse_attach_target(args, "usage: herdr agent attach <target> [--takeover]") {
+        match super::parse_attach_target(args, "usage: vimeflow agent attach <target> [--takeover]") {
             Ok(parsed) => parsed,
             Err(code) => return Ok(code),
         };
@@ -777,7 +777,7 @@ fn agent_rename(args: &[String]) -> std::io::Result<i32> {
 fn agent_prompt(args: &[String]) -> std::io::Result<i32> {
     let Some(target) = args.first() else {
         eprintln!(
-            "usage: herdr agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]"
+            "usage: vimeflow agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]"
         );
         return Ok(2);
     };
@@ -935,17 +935,19 @@ fn print_agent_help() {
     eprintln!("  vimeflow agent get <target>");
     eprintln!("  vimeflow agent read <target> [--source visible|recent|recent-unwrapped|detection] [--lines N] [--format text|ansi] [--ansi]");
     eprintln!("  vimeflow agent send-keys <target> <key> [key ...]");
-    eprintln!("  vimeflow agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]");
+    eprintln!(
+        "  vimeflow agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]"
+    );
     eprintln!("  vimeflow agent rename <target> <name>|--clear");
     eprintln!("  vimeflow agent focus <target>");
     eprintln!("  vimeflow agent wait <target> [--until STATUS]... [--timeout MS]");
     eprintln!("  vimeflow agent attach <target> [--takeover]");
     eprintln!(
-        "  herdr agent start <name> --kind KIND --pane ID [--timeout MS] [-- <agent-args...>]"
+        "  vimeflow agent start <name> --kind KIND --pane ID [--timeout MS] [-- <agent-args...>]"
     );
     eprintln!("  vimeflow agent explain <target> [--json|--format text|json] [--verbose]");
     eprintln!(
-        "  herdr agent explain --file PATH --agent LABEL [--json|--format text|json] [--verbose]"
+        "  vimeflow agent explain --file PATH --agent LABEL [--json|--format text|json] [--verbose]"
     );
     eprintln!("  targets accept unique agent names and pane ids that currently host agents");
     eprintln!("  kinds: {}", super::spec::agent_kind_values().join("|"));
