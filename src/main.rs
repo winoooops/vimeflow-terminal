@@ -446,8 +446,8 @@ pane_history = false
 # scrollback_limit_bytes = 10000000
 "##;
 
-// Bundled at build time so the printed skill always matches this binary's release.
-const SKILL: &str = include_str!("../skills/herdr/SKILL.md");
+const SKILL: &str =
+    "No bundled skill document. See the upstream herdr project for the latest SKILL.md.\n";
 
 fn should_block_nested(config: &config::Config) -> bool {
     should_block_nested_for_env(config, std::env::var(HERDR_ENV_VAR).ok().as_deref())
