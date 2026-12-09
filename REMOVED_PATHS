@@ -76,3 +76,9 @@ scripts/windows_install_conpty_package_test.ps1
 scripts/windows_smoke_conpty_path.ps1
 scripts/release-workflows.test.ts
 skills/
+# Tier 3: upstream docs website content (issue #3)
+distribution/preview.json
+docs/next/CHANGELOG.md
+docs/next/README.md
+docs/next/README.zh-CN.md
+docs/next/website/src/content/docs/
