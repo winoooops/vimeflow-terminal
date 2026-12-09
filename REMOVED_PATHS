@@ -44,7 +44,6 @@ scripts/windows_input/
 .github/workflows/nix.yml
 .github/workflows/pr-gate.yml
 .github/workflows/preview.yml
-.github/workflows/release.yml
 .github/workflows/windows-arm64.yml
 AGENTS.md
 CHANGELOG.md
