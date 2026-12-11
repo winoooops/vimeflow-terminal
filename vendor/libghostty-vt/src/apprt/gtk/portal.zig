@@ -1,7 +1,6 @@
 const std = @import("std");
 
 const gio = @import("gio");
-const global = @import("../../global.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -12,8 +11,7 @@ const token_format = std.fmt.comptimePrint("{{x:0>{}}}", .{token_hex_len});
 
 /// Generate a token suitable for use in requests to the XDG Desktop Portal
 pub fn generateToken() usize {
-    const rng_impl: std.Random.IoSource = .{ .io = global.io() };
-    return rng_impl.interface().int(usize);
+    return std.crypto.random.int(usize);
 }
 
 /// Format a request token consistently for use in portal object paths and payloads.

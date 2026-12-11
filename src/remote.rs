@@ -1,51 +1,16 @@
-mod args;
 mod attach;
-mod host;
-mod process;
-mod restart_policy;
-mod saved;
 #[cfg(unix)]
-mod ssh_agent;
+mod host_unix;
 
-pub(crate) use args::*;
 pub(crate) use attach::*;
-pub(crate) use host::run_remote_client_bridge;
-pub(crate) use saved::*;
+#[cfg(unix)]
+pub(crate) use host_unix::run_remote_client_bridge;
 
-pub(crate) fn run_remote_api_bridge(args: &[String]) -> std::io::Result<()> {
-    match args {
-        [] => {
-            let path = crate::api::socket_path();
-            let stream = crate::ipc::connect_local_stream(&path).map_err(|error| {
-                std::io::Error::new(
-                    error.kind(),
-                    format!(
-                        "failed to connect to remote Herdr API socket {}: {error}",
-                        path.display()
-                    ),
-                )
-            })?;
-            crate::platform::forward_remote_bridge_stdio(stream, false)
-        }
-        [flag] if flag == "--check" => {
-            println!("herdr-api-bridge-v1");
-            Ok(())
-        }
-        _ => Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "usage: vimeflow remote-api-bridge [--check]",
-        )),
-    }
-}
-
-pub(crate) fn print_saved_ssh_error_hint(err: &std::io::Error, target: &str) {
-    if is_remote_host_key_error(err) {
-        eprintln!(
-            "hint: saved machines use strict host-key checking; add the host key to the configured known_hosts file, then retry."
-        );
-    } else {
-        print_remote_error_hint(err, target);
-    }
+#[cfg(windows)]
+pub(crate) fn run_remote_client_bridge() -> std::io::Result<()> {
+    Err(std::io::Error::other(
+        "remote Windows hosts are not supported yet",
+    ))
 }
 
 pub(crate) fn print_remote_error_hint(err: &std::io::Error, target: &str) {
@@ -55,15 +20,9 @@ pub(crate) fn print_remote_error_hint(err: &std::io::Error, target: &str) {
             ssh_check_command(target)
         );
         eprintln!(
-            "hint: if your SSH key has a passphrase, load it into ssh-agent with `ssh-add` before running `vimeflow --remote`."
+            "hint: if your SSH key has a passphrase, load it into ssh-agent with `ssh-add` before running `herdr --remote`."
         );
     }
-}
-
-fn is_remote_host_key_error(err: &std::io::Error) -> bool {
-    let message = err.to_string().to_ascii_lowercase();
-    message.contains("host key verification failed")
-        || message.contains("remote host identification has changed")
 }
 
 fn is_remote_auth_error(err: &std::io::Error) -> bool {
@@ -97,19 +56,6 @@ fn shell_quote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remote_host_key_error_matches_ssh_diagnostics() {
-        for message in [
-            "Host key verification failed.",
-            "REMOTE HOST IDENTIFICATION HAS CHANGED!",
-        ] {
-            assert!(is_remote_host_key_error(&std::io::Error::other(message)));
-        }
-        assert!(!is_remote_host_key_error(&std::io::Error::other(
-            "server closed connection"
-        )));
-    }
 
     #[test]
     fn remote_auth_error_matches_ssh_auth_denied() {

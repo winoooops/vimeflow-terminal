@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, IsTerminal, Read, Write};
@@ -15,8 +16,6 @@ use crate::api::schema::{
 use crate::popup_size::PopupSize;
 
 const PLUGIN_BUILD_OUTPUT_MAX_BYTES: usize = 64 * 1024;
-const PLUGIN_INSTALL_USAGE: &str =
-    "usage: vimeflow plugin install [--ref REF] [--yes|-y] <owner>/<repo>[/subdir...]";
 
 pub(super) fn run_plugin_command(args: &[String]) -> std::io::Result<i32> {
     let Some(subcommand) = args.first().map(|arg| arg.as_str()) else {
@@ -26,7 +25,6 @@ pub(super) fn run_plugin_command(args: &[String]) -> std::io::Result<i32> {
 
     match subcommand {
         "install" => plugin_install(&args[1..]),
-        "update" => plugin_update(&args[1..]),
         "uninstall" => plugin_uninstall(&args[1..]),
         "link" => plugin_link(&args[1..]),
         "list" => plugin_list(&args[1..]),
@@ -154,299 +152,113 @@ fn plugin_unlink(args: &[String]) -> std::io::Result<i32> {
     }))
 }
 
-#[derive(Debug)]
-struct PluginInstallArgs {
-    source: GithubPluginSource,
-    requested_ref: Option<String>,
-    yes: bool,
-}
-
-fn parse_plugin_install_args(args: &[String]) -> Result<PluginInstallArgs, String> {
-    let mut source_arg = None;
-    let mut requested_ref = None;
-    let mut yes = false;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--ref" => {
-                let value = args.get(index + 1).ok_or("missing value for --ref")?;
-                requested_ref = Some(value.clone());
-                index += 2;
-            }
-            "--yes" | "-y" => {
-                yes = true;
-                index += 1;
-            }
-            other if other.starts_with('-') || source_arg.is_some() => {
-                return Err(format!("unknown option: {other}"));
-            }
-            other => {
-                source_arg = Some(other);
-                index += 1;
-            }
-        }
-    }
-    let source = GithubPluginSource::parse(source_arg.ok_or(PLUGIN_INSTALL_USAGE)?)?;
-    Ok(PluginInstallArgs {
-        source,
-        requested_ref,
-        yes,
-    })
-}
-
 fn plugin_install(args: &[String]) -> std::io::Result<i32> {
-    let PluginInstallArgs {
-        source,
-        requested_ref,
-        yes,
-    } = match parse_plugin_install_args(args) {
-        Ok(args) => args,
+    let Some(source_arg) = args.first() else {
+        eprintln!("usage: vimeflow plugin install <owner>/<repo>[/subdir...] [--ref REF] [--yes]");
+        return Ok(2);
+    };
+    let source = match GithubPluginSource::parse(source_arg) {
+        Ok(source) => source,
         Err(err) => {
             eprintln!("{err}");
             return Ok(2);
         }
     };
+    let mut requested_ref = None;
+    let mut yes = false;
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--ref" => {
+                let Some(value) = required_value(args, &mut index, "--ref") else {
+                    return Ok(2);
+                };
+                requested_ref = Some(value);
+            }
+            "--yes" | "-y" => {
+                yes = true;
+                index += 1;
+            }
+            other => {
+                eprintln!("unknown option: {other}");
+                return Ok(2);
+            }
+        }
+    }
 
     if !yes && !io::stdin().is_terminal() {
         eprintln!("remote plugin install requires --yes when stdin is not interactive");
         return Ok(2);
     }
 
-    match install_github_plugin(source, requested_ref, yes, true, None) {
-        Ok(code) => Ok(code),
-        Err(err) => {
-            eprintln!("{err}");
-            Ok(1)
-        }
-    }
-}
-
-fn plugin_update(args: &[String]) -> std::io::Result<i32> {
-    let mut targets = Vec::new();
-    let mut yes = false;
-    for arg in args {
-        match arg.as_str() {
-            "--yes" | "-y" => yes = true,
-            other if other.starts_with('-') => {
-                eprintln!("unknown option: {other}");
-                return Ok(2);
-            }
-            _ => targets.push(arg.as_str()),
-        }
-    }
-
-    let installed = match live_installed_plugins() {
-        Ok(plugins) => plugins,
-        Err(err) if is_connection_error(&err) => crate::persist::plugin_registry::try_load()?,
-        Err(err) => return Err(err),
-    };
-    let plugins = if targets.is_empty() {
-        installed
-            .into_iter()
-            .filter(|plugin| plugin.source.kind == PluginSourceKind::Github)
-            .collect::<Vec<_>>()
-    } else {
-        let mut plugins: Vec<InstalledPluginInfo> = Vec::new();
-        for target in targets {
-            let plugin = if target.contains('/') {
-                let source = match GithubPluginSource::parse(target) {
-                    Ok(source) => source,
-                    Err(err) => {
-                        eprintln!("{err}");
-                        return Ok(2);
-                    }
-                };
-                installed
-                    .iter()
-                    .find(|plugin| plugin_matches_github_source(plugin, &source))
-            } else {
-                installed.iter().find(|plugin| plugin.plugin_id == target)
-            };
-            let Some(plugin) = plugin else {
-                eprintln!("plugin not installed: {target}");
-                return Ok(1);
-            };
-            if plugin.source.kind != PluginSourceKind::Github {
-                eprintln!("plugin is locally linked and cannot be updated: {target}");
-                return Ok(1);
-            }
-            if !plugins
-                .iter()
-                .any(|selected| selected.plugin_id == plugin.plugin_id)
-            {
-                plugins.push(plugin.clone());
-            }
-        }
-        plugins
-    };
-
-    if plugins.is_empty() {
-        println!("No GitHub-managed plugins installed.");
-        return Ok(0);
-    }
-    if !yes && !io::stdin().is_terminal() {
-        eprintln!("plugin update requires --yes when stdin is not interactive");
-        return Ok(2);
-    }
-
-    let mut exit_code = 0;
-    for plugin in plugins {
-        let plugin_id = plugin.plugin_id.clone();
-        let source = match GithubPluginSource::from_installed(&plugin) {
-            Ok(source) => source,
-            Err(err) => {
-                eprintln!("error updating {plugin_id}: {err}");
-                exit_code = 1;
-                continue;
-            }
-        };
-        match install_github_plugin(
-            source,
-            plugin.source.requested_ref.clone(),
-            yes,
-            plugin.enabled,
-            Some(&plugin),
-        ) {
-            Ok(code) => exit_code = exit_code.max(code),
-            Err(err) => {
-                eprintln!("error updating {plugin_id}: {err}");
-                exit_code = 1;
-            }
-        }
-    }
-    Ok(exit_code)
-}
-
-fn install_github_plugin(
-    source: GithubPluginSource,
-    requested_ref: Option<String>,
-    yes: bool,
-    enabled: bool,
-    updating_plugin: Option<&InstalledPluginInfo>,
-) -> std::io::Result<i32> {
-    let updating = updating_plugin.is_some();
-    let temp_root = create_plugin_temp_dir(if updating { "update" } else { "install" })?;
+    let temp_root = create_plugin_temp_dir("install")?;
     let checkout = temp_root.join("checkout");
     let install_result = (|| {
         git_checkout(&source, requested_ref.as_deref(), &checkout)?;
         let resolved_commit = git_output(&checkout, ["rev-parse", "HEAD"])?;
         let manifest_root = source.manifest_root(&checkout);
-        let preview_plugin = load_cli_plugin_manifest(&manifest_root, enabled)?;
-        if let Some(plugin) = updating_plugin {
-            if preview_plugin.plugin_id != plugin.plugin_id {
-                return Err(io::Error::other(format!(
-                    "update source now contains plugin {}, expected {}",
-                    preview_plugin.plugin_id, plugin.plugin_id
-                )));
-            }
-        }
-        let _checkout_lock = lock_managed_checkout(&preview_plugin.plugin_id)?;
+        let preview_plugin = load_cli_plugin_manifest(&manifest_root, true)?;
         let existing = installed_plugin_info(&preview_plugin.plugin_id)?;
-        if let Some(expected) = updating_plugin {
-            ensure_update_target_unchanged(expected, existing.as_ref())?;
-        }
         ensure_replacement_allowed(&preview_plugin, existing.as_ref())?;
-        if updating
-            && existing
-                .as_ref()
-                .and_then(|plugin| plugin.source.resolved_commit.as_deref())
-                == Some(resolved_commit.as_str())
-        {
-            println!("{} is already up to date.", preview_plugin.plugin_id);
-            return Ok(true);
-        }
 
         let mut source_info =
             source.to_source_info(requested_ref, resolved_commit, None, current_unix_ms());
-        print_install_preview(&preview_plugin, &source_info, existing.as_ref(), updating);
-        let prompt = if updating {
-            "Update this plugin?"
-        } else {
-            "Install this plugin?"
-        };
-        if !yes && !confirm(prompt)? {
-            eprintln!(
-                "plugin {} cancelled",
-                if updating { "update" } else { "install" }
-            );
-            return Ok(false);
+        print_install_preview(&preview_plugin, &source_info, existing.as_ref());
+        if !yes && !confirm("Install this plugin?")? {
+            eprintln!("plugin install cancelled");
+            return Ok(0);
         }
-        let installation =
-            crate::plugin_paths::create_managed_installation(&preview_plugin.plugin_id)?;
-        let installation_lease = crate::plugin_installations::create_lease(&installation)?;
-        let final_checkout = installation.join("checkout");
-        let mut activation_attempted = false;
+        if let Err(err) = run_plugin_build_commands(&preview_plugin, &manifest_root) {
+            eprintln!("{err}");
+            return Ok(1);
+        }
+        let post_build_plugin = load_cli_plugin_manifest(&manifest_root, true)?;
+        ensure_manifest_unchanged_after_build(&preview_plugin, &post_build_plugin)?;
+
+        let final_checkout = crate::plugin_paths::managed_checkout_path(&preview_plugin.plugin_id);
+        let backup_checkout = temp_root.join("previous-checkout");
+        let mut backup_moved = false;
+        if final_checkout.exists() {
+            std::fs::rename(&final_checkout, &backup_checkout)
+                .map_err(|err| plugin_checkout_lifecycle_error("replace", &final_checkout, err))?;
+            backup_moved = true;
+        }
         let install_attempt = (|| {
-            std::fs::rename(&checkout, &final_checkout)?;
-            let final_manifest_root = source.manifest_root(&final_checkout);
-            let mut preview_plugin = preview_plugin.clone();
-            let relocated_plugin = load_cli_plugin_manifest(&final_manifest_root, enabled)?;
-            preview_plugin.manifest_path = relocated_plugin.manifest_path;
-            preview_plugin.plugin_root = relocated_plugin.plugin_root;
-            run_plugin_build_commands(&preview_plugin, &final_manifest_root).map_err(|err| {
-                io::Error::other(format!(
-                    "{err}\n\nPlugin was not {}.",
-                    if updating { "updated" } else { "installed" }
-                ))
-            })?;
-            let mut plugin = load_cli_plugin_manifest(&final_manifest_root, enabled)?;
-            ensure_manifest_unchanged_after_build(&preview_plugin, &plugin)?;
-            source_info.managed_path = Some(final_checkout.display().to_string());
-            plugin.source = source_info;
-            activation_attempted = true;
-            if let Some(expected) = updating_plugin {
-                persist_updated_plugin(&plugin, expected)?;
-            } else {
-                persist_plugin_offline(&plugin, true)?;
+            if let Some(parent) = final_checkout.parent() {
+                std::fs::create_dir_all(parent).map_err(InstallFailure::Rollback)?;
             }
-            Ok::<InstalledPluginInfo, io::Error>(plugin)
+            std::fs::rename(&checkout, &final_checkout)
+                .map_err(|err| plugin_checkout_lifecycle_error("install", &final_checkout, err))
+                .map_err(InstallFailure::Rollback)?;
+
+            source_info.managed_path = Some(final_checkout.display().to_string());
+            let final_manifest_root = source.manifest_root(&final_checkout);
+            let mut plugin = load_cli_plugin_manifest(&final_manifest_root, true)
+                .map_err(InstallFailure::Rollback)?;
+            plugin.source = source_info.clone();
+            register_installed_plugin(plugin.clone(), source_info.clone())?;
+            Ok::<InstalledPluginInfo, InstallFailure>(plugin)
         })();
         let plugin = match install_attempt {
             Ok(plugin) => plugin,
-            Err(err) => {
-                drop(installation_lease);
-                // A failed activation may have published the path. Never delete files
-                // that a server or a plugin process could already be using.
-                if activation_attempted {
-                    return Err(io::Error::other(format!(
-                        "{err}; plugin files retained at {}",
-                        final_checkout.display()
-                    )));
-                }
-                if let Err(cleanup_err) =
-                    crate::persist::plugin_registry::with_registry_lock(|| {
-                        std::fs::remove_dir_all(&installation)
-                    })
-                {
-                    return Err(io::Error::other(format!(
-                        "{err}; could not remove failed installation at {}: {cleanup_err}",
-                        installation.display()
-                    )));
+            Err(InstallFailure::Rollback(err)) => {
+                let _ = std::fs::remove_dir_all(&final_checkout);
+                if backup_moved && backup_checkout.exists() {
+                    let _ = std::fs::rename(&backup_checkout, &final_checkout);
                 }
                 return Err(err);
             }
+            Err(InstallFailure::KeepCheckout(err)) => return Err(err),
         };
-        println!(
-            "{} {} from {}.",
-            if updating { "Updated" } else { "Installed" },
-            plugin.plugin_id,
-            source.display()
-        );
+        println!("Installed {} from {}.", plugin.plugin_id, source.display());
         println!(
             "Config: {}",
             crate::plugin_paths::plugin_config_dir(&plugin.plugin_id).display()
         );
-        Ok(true)
+        Ok(0)
     })();
     let _ = std::fs::remove_dir_all(&temp_root);
-    install_result.map(|cleanup| {
-        if cleanup {
-            if let Err(err) = crate::plugin_installations::cleanup() {
-                eprintln!("Plugin cleanup deferred: {err}");
-            }
-        }
-        0
-    })
+    install_result
 }
 
 fn plugin_uninstall(args: &[String]) -> std::io::Result<i32> {
@@ -477,11 +289,6 @@ fn plugin_uninstall(args: &[String]) -> std::io::Result<i32> {
             (target.clone(), existing)
         }
     };
-    let _checkout_lock = existing
-        .as_ref()
-        .filter(|plugin| plugin.source.kind == PluginSourceKind::Github)
-        .map(|_| lock_managed_checkout(&plugin_id))
-        .transpose()?;
 
     match super::send_request(&Request {
         id: "cli:plugin".into(),
@@ -512,6 +319,9 @@ fn plugin_uninstall(args: &[String]) -> std::io::Result<i32> {
         Err(err) => return Err(err),
     }
 
+    if let Some(plugin) = existing.as_ref() {
+        remove_managed_plugin_files(plugin)?;
+    }
     println!("Uninstalled {plugin_id}.");
     Ok(0)
 }
@@ -892,15 +702,6 @@ fn parse_split_direction(value: &str) -> Option<SplitDirection> {
 }
 
 fn normalize_plugin_path_arg(value: &str) -> std::io::Result<String> {
-    if super::target::is_remote() {
-        if super::target::remote_path_is_absolute(value) {
-            return Ok(value.to_owned());
-        }
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "remote plugin paths must be absolute",
-        ));
-    }
     let path = crate::worktree::expand_tilde_path(value);
     let absolute = if path.is_absolute() {
         path
@@ -928,7 +729,7 @@ impl GithubPluginSource {
         }
         let parts = value.split('/').collect::<Vec<_>>();
         if parts.len() < 2 {
-            return Err(PLUGIN_INSTALL_USAGE.into());
+            return Err("usage: vimeflow plugin install <owner>/<repo>[/subdir...]".into());
         }
         let owner = parts[0];
         let repo = parts[1];
@@ -952,23 +753,6 @@ impl GithubPluginSource {
 
     fn remote_url(&self) -> String {
         format!("https://github.com/{}/{}.git", self.owner, self.repo)
-    }
-
-    fn from_installed(plugin: &InstalledPluginInfo) -> std::io::Result<Self> {
-        let owner = plugin
-            .source
-            .owner
-            .clone()
-            .ok_or_else(|| io::Error::other("installed GitHub plugin has no source owner"))?;
-        let repo =
-            plugin.source.repo.clone().ok_or_else(|| {
-                io::Error::other("installed GitHub plugin has no source repository")
-            })?;
-        Ok(Self {
-            owner,
-            repo,
-            subdir: plugin.source.subdir.clone(),
-        })
     }
 
     fn display(&self) -> String {
@@ -1019,23 +803,6 @@ fn ensure_replacement_allowed(
         )));
     }
     Ok(())
-}
-
-fn ensure_update_target_unchanged(
-    expected: &InstalledPluginInfo,
-    current: Option<&InstalledPluginInfo>,
-) -> std::io::Result<()> {
-    if current.is_some_and(|current| same_update_target(expected, current)) {
-        return Ok(());
-    }
-    Err(io::Error::other(format!(
-        "plugin {} changed while its update was in progress; retry the update",
-        expected.plugin_id
-    )))
-}
-
-fn same_update_target(expected: &InstalledPluginInfo, current: &InstalledPluginInfo) -> bool {
-    current.manifest_path == expected.manifest_path && current.source == expected.source
 }
 
 fn validate_github_segment(label: &str, value: &str) -> Result<(), String> {
@@ -1136,54 +903,106 @@ fn load_cli_plugin_manifest(path: &Path, enabled: bool) -> std::io::Result<Insta
         .map_err(|(_, message)| std::io::Error::other(message))
 }
 
-fn persist_plugin_offline(
-    plugin: &InstalledPluginInfo,
-    preserve_enabled: bool,
-) -> std::io::Result<()> {
+fn persist_plugin_offline(plugin: &InstalledPluginInfo) -> std::io::Result<()> {
     crate::plugin_paths::ensure_plugin_user_dirs(&plugin.plugin_id)?;
     crate::persist::plugin_registry::update(|plugins| {
-        let mut plugin = plugin.clone();
-        if preserve_enabled {
-            if let Some(existing) = plugins
-                .iter()
-                .find(|entry| entry.plugin_id == plugin.plugin_id)
-            {
-                plugin.enabled = existing.enabled;
-            }
-        }
         plugins.retain(|entry| entry.plugin_id != plugin.plugin_id);
-        plugins.push(plugin);
+        plugins.push(plugin.clone());
     })?;
     Ok(())
 }
 
-fn persist_updated_plugin(
-    plugin: &InstalledPluginInfo,
-    expected: &InstalledPluginInfo,
-) -> std::io::Result<()> {
-    let (updated, _) = crate::persist::plugin_registry::update(|plugins| {
-        let Some(current) = plugins
-            .iter_mut()
-            .find(|entry| entry.plugin_id == expected.plugin_id)
-        else {
-            return false;
-        };
-        if !same_update_target(expected, current) {
-            return false;
+fn register_installed_plugin(
+    plugin: InstalledPluginInfo,
+    source: PluginSourceInfo,
+) -> Result<(), InstallFailure> {
+    let request = Request {
+        id: "cli:plugin".into(),
+        method: Method::PluginLink(PluginLinkParams {
+            path: plugin.manifest_path.clone(),
+            enabled: plugin.enabled,
+            source: Some(source.clone()),
+        }),
+    };
+    match super::send_request(&request) {
+        Ok(response) => {
+            if response.get("error").is_some() {
+                return Err(InstallFailure::Rollback(std::io::Error::other(
+                    serde_json::to_string(&response).unwrap(),
+                )));
+            }
+            if let Err(err) =
+                verify_plugin_link_source_response(response, &plugin.plugin_id, &source)
+            {
+                let unlink = super::send_request(&Request {
+                    id: "cli:plugin".into(),
+                    method: Method::PluginUnlink(PluginUnlinkParams {
+                        plugin_id: plugin.plugin_id.clone(),
+                    }),
+                });
+                match unlink {
+                    Ok(response) if response.get("error").is_none() => {
+                        return Err(InstallFailure::Rollback(err));
+                    }
+                    Ok(response) => {
+                        return Err(InstallFailure::KeepCheckout(std::io::Error::other(
+                            format!(
+                                "{err}; failed to undo incompatible plugin registration: {}",
+                                serde_json::to_string(&response).unwrap()
+                            ),
+                        )));
+                    }
+                    Err(unlink_err) if super::protocol_mismatch_was_reported(&unlink_err) => {
+                        return Err(InstallFailure::KeepCheckout(unlink_err));
+                    }
+                    Err(unlink_err) => {
+                        return Err(InstallFailure::KeepCheckout(std::io::Error::other(
+                            format!(
+                                "{err}; failed to undo incompatible plugin registration: {unlink_err}"
+                            ),
+                        )));
+                    }
+                }
+            }
+            Ok(())
         }
-        let enabled = current.enabled;
-        *current = plugin.clone();
-        current.enabled = enabled;
-        true
-    })?;
-    if updated {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!(
-            "plugin {} changed while its update was in progress; retry the update",
-            expected.plugin_id
-        )))
+        Err(err) if is_connection_error(&err) => {
+            persist_plugin_offline(&plugin).map_err(InstallFailure::Rollback)
+        }
+        Err(err) => Err(InstallFailure::Rollback(err)),
     }
+}
+
+#[derive(Debug)]
+enum InstallFailure {
+    Rollback(std::io::Error),
+    KeepCheckout(std::io::Error),
+}
+
+fn verify_plugin_link_source_response(
+    response: serde_json::Value,
+    plugin_id: &str,
+    expected: &PluginSourceInfo,
+) -> std::io::Result<()> {
+    let parsed: SuccessResponse =
+        serde_json::from_value(response).map_err(std::io::Error::other)?;
+    let ResponseResult::PluginLinked { plugin } = parsed.result else {
+        return Err(std::io::Error::other("expected plugin_linked response"));
+    };
+    if plugin.plugin_id != plugin_id
+        || plugin.source.kind != PluginSourceKind::Github
+        || plugin.source.owner != expected.owner
+        || plugin.source.repo != expected.repo
+        || plugin.source.subdir != expected.subdir
+        || plugin.source.requested_ref != expected.requested_ref
+        || plugin.source.resolved_commit != expected.resolved_commit
+        || plugin.source.managed_path != expected.managed_path
+    {
+        return Err(std::io::Error::other(
+            "running Herdr server did not persist GitHub plugin source metadata",
+        ));
+    }
+    Ok(())
 }
 
 fn installed_plugin_info(plugin_id: &str) -> std::io::Result<Option<InstalledPluginInfo>> {
@@ -1273,22 +1092,14 @@ fn plugin_by_github_source(
 
 fn plugin_matches_github_source(plugin: &InstalledPluginInfo, source: &GithubPluginSource) -> bool {
     plugin.source.kind == PluginSourceKind::Github
-        && plugin
-            .source
-            .owner
-            .as_deref()
-            .is_some_and(|owner| owner.eq_ignore_ascii_case(&source.owner))
-        && plugin
-            .source
-            .repo
-            .as_deref()
-            .is_some_and(|repo| repo.eq_ignore_ascii_case(&source.repo))
+        && plugin.source.owner.as_deref() == Some(source.owner.as_str())
+        && plugin.source.repo.as_deref() == Some(source.repo.as_str())
         && plugin.source.subdir.as_deref() == source.subdir.as_deref()
 }
 
 fn offline_plugin_link_response(params: &PluginLinkParams) -> std::io::Result<serde_json::Value> {
     let plugin = load_cli_plugin_manifest(Path::new(&params.path), params.enabled)?;
-    persist_plugin_offline(&plugin, false)?;
+    persist_plugin_offline(&plugin)?;
     serde_json::to_value(SuccessResponse {
         id: "cli:plugin".into(),
         result: ResponseResult::PluginLinked { plugin },
@@ -1393,12 +1204,8 @@ fn print_install_preview(
     plugin: &InstalledPluginInfo,
     source: &PluginSourceInfo,
     existing: Option<&InstalledPluginInfo>,
-    updating: bool,
 ) {
-    eprintln!(
-        "Plugin {} preview:",
-        if updating { "update" } else { "install" }
-    );
+    eprintln!("Plugin install preview:");
     eprintln!("  id: {}", plugin.plugin_id);
     eprintln!("  name: {}", plugin.name);
     eprintln!("  version: {}", plugin.version);
@@ -1631,7 +1438,8 @@ impl fmt::Display for PluginBuildFailure {
                 write_output_section(f, "stdout", stdout)?;
             }
         }
-        Ok(())
+        writeln!(f)?;
+        write!(f, "Plugin was not installed.")
     }
 }
 
@@ -1758,19 +1566,49 @@ fn create_plugin_temp_dir(label: &str) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-fn lock_managed_checkout(plugin_id: &str) -> std::io::Result<std::fs::File> {
-    let lock_path = crate::plugin_paths::managed_checkout_lock_path(plugin_id);
-    if let Some(parent) = lock_path.parent() {
-        std::fs::create_dir_all(parent)?;
+fn remove_managed_plugin_files(plugin: &InstalledPluginInfo) -> std::io::Result<()> {
+    if plugin.source.kind != PluginSourceKind::Github {
+        return Ok(());
     }
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_path)?;
-    lock.lock()?;
-    Ok(lock)
+    let Some(path) = plugin.source.managed_path.as_deref() else {
+        return Ok(());
+    };
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return Ok(());
+    }
+    if !is_expected_managed_path(plugin, &path) {
+        return Err(std::io::Error::other(format!(
+            "refusing to delete unmanaged plugin path: {}",
+            path.display()
+        )));
+    }
+    std::fs::remove_dir_all(&path)
+        .map_err(|err| plugin_checkout_lifecycle_error("remove", &path, err))
+}
+
+fn plugin_checkout_lifecycle_error(operation: &str, path: &Path, err: io::Error) -> io::Error {
+    if cfg!(windows) && err.kind() == io::ErrorKind::PermissionDenied {
+        return io::Error::new(
+            err.kind(),
+            format!(
+                "failed to {operation} managed plugin checkout at {}; close any Herdr plugin panes or plugin commands using that checkout, then retry: {err}",
+                path.display()
+            ),
+        );
+    }
+    err
+}
+
+fn is_expected_managed_path(plugin: &InstalledPluginInfo, path: &Path) -> bool {
+    let Ok(path) = path.canonicalize() else {
+        return false;
+    };
+    let expected = crate::plugin_paths::managed_checkout_path(&plugin.plugin_id);
+    let Ok(expected) = expected.canonicalize() else {
+        return false;
+    };
+    path == expected
 }
 
 fn current_unix_ms() -> u64 {
@@ -1781,9 +1619,6 @@ fn current_unix_ms() -> u64 {
 }
 
 fn is_connection_error(err: &std::io::Error) -> bool {
-    if super::target::is_remote() {
-        return false;
-    }
     // A `server_not_running` marker is a connect failure for recovery purposes:
     // treating it as a connection error lets plugin commands fall back to the
     // offline registry. The marker carries (but does not print) a friendly
@@ -1807,46 +1642,36 @@ fn print_plugin_response(method: Method) -> std::io::Result<i32> {
 }
 
 fn print_plugin_help() {
-    eprintln!("vimeflow plugin commands:");
-    eprintln!("  vimeflow plugin install <owner>/<repo>[/subdir...] [--ref REF] [--yes]");
-    eprintln!("  vimeflow plugin update [<plugin_id|owner/repo[/subdir...]>...] [--yes]");
-    eprintln!("  vimeflow plugin uninstall <plugin_id|owner/repo[/subdir...]>");
-    eprintln!("  vimeflow plugin link <path> [--disabled]");
-    eprintln!("  vimeflow plugin list [--plugin ID] [--json]");
-    eprintln!("  vimeflow plugin config-dir <plugin_id>");
-    eprintln!("  vimeflow plugin unlink <plugin_id>");
-    eprintln!("  vimeflow plugin enable <plugin_id>");
-    eprintln!("  vimeflow plugin disable <plugin_id>");
-    eprintln!("  vimeflow plugin action <list|invoke>");
-    eprintln!("  vimeflow plugin log list [--plugin ID] [--limit N]");
-    eprintln!("  vimeflow plugin pane <open|focus|close>");
+    eprintln!("herdr plugin commands:");
+    eprintln!("  herdr plugin install <owner>/<repo>[/subdir...] [--ref REF] [--yes]");
+    eprintln!("  herdr plugin uninstall <plugin_id|owner/repo[/subdir...]>");
+    eprintln!("  herdr plugin link <path> [--disabled]");
+    eprintln!("  herdr plugin list [--plugin ID] [--json]");
+    eprintln!("  herdr plugin config-dir <plugin_id>");
+    eprintln!("  herdr plugin unlink <plugin_id>");
+    eprintln!("  herdr plugin enable <plugin_id>");
+    eprintln!("  herdr plugin disable <plugin_id>");
+    eprintln!("  herdr plugin action <list|invoke>");
+    eprintln!("  herdr plugin log list [--plugin ID] [--limit N]");
+    eprintln!("  herdr plugin pane <open|focus|close>");
 }
 
 fn print_plugin_action_help() {
-    eprintln!("vimeflow plugin action commands:");
-    eprintln!("  vimeflow plugin action list [--plugin ID]");
-    eprintln!("  vimeflow plugin action invoke <action_id> [--plugin ID]");
+    eprintln!("herdr plugin action commands:");
+    eprintln!("  herdr plugin action list [--plugin ID]");
+    eprintln!("  herdr plugin action invoke <action_id> [--plugin ID]");
 }
 
 fn print_plugin_pane_help() {
-    eprintln!("vimeflow plugin pane commands:");
-    eprintln!("  vimeflow plugin pane open --plugin ID --entrypoint ID [--placement overlay|popup|split|tab|zoomed] [--width SIZE] [--height SIZE] [--workspace ID] [--target-pane PANE] [--direction right|down] [--cwd PATH] [--env KEY=VALUE] [--focus|--no-focus]");
-    eprintln!("  vimeflow plugin pane focus <pane_id>");
-    eprintln!("  vimeflow plugin pane close <pane_id>");
+    eprintln!("herdr plugin pane commands:");
+    eprintln!("  herdr plugin pane open --plugin ID --entrypoint ID [--placement overlay|popup|split|tab|zoomed] [--width SIZE] [--height SIZE] [--workspace ID] [--target-pane PANE] [--direction right|down] [--cwd PATH] [--env KEY=VALUE] [--focus|--no-focus]");
+    eprintln!("  herdr plugin pane focus <pane_id>");
+    eprintln!("  herdr plugin pane close <pane_id>");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn machine_plugin_connection_errors_never_use_local_offline_state() {
-        crate::cli::target::with_test_client(crate::api::client::ApiClient::local(), || {
-            assert!(!is_connection_error(&std::io::Error::from(
-                std::io::ErrorKind::ConnectionRefused
-            )));
-        });
-    }
 
     fn unique_plugin_id(label: &str) -> String {
         let nanos = SystemTime::now()
@@ -1889,68 +1714,6 @@ mod tests {
                 installed_unix_ms: Some(42),
             },
             warnings: vec![],
-        }
-    }
-
-    #[test]
-    fn plugin_install_args_accept_options_around_source() {
-        for (args, expected_ref, expected_yes) in [
-            (vec!["owner/repo"], None, false),
-            (vec!["--yes", "owner/repo"], None, true),
-            (vec!["-y", "owner/repo"], None, true),
-            (
-                vec!["owner/repo", "--ref", "main", "-y"],
-                Some("main"),
-                true,
-            ),
-            (
-                vec!["--ref", "main", "owner/repo", "--yes"],
-                Some("main"),
-                true,
-            ),
-            (
-                vec![
-                    "--yes",
-                    "--ref",
-                    "old",
-                    "owner/repo",
-                    "--ref",
-                    "main",
-                    "--yes",
-                ],
-                Some("main"),
-                true,
-            ),
-            // Preserve ref-value consumption: a value named --yes is not consent.
-            (vec!["owner/repo", "--ref", "--yes"], Some("--yes"), false),
-        ] {
-            let args = args.into_iter().map(String::from).collect::<Vec<_>>();
-            let parsed = parse_plugin_install_args(&args).unwrap();
-            assert_eq!(parsed.source.display(), "owner/repo", "{args:?}");
-            assert_eq!(parsed.requested_ref.as_deref(), expected_ref, "{args:?}");
-            assert_eq!(parsed.yes, expected_yes, "{args:?}");
-        }
-    }
-
-    #[test]
-    fn plugin_install_args_reject_invalid_syntax() {
-        for (args, expected_error) in [
-            (vec![], PLUGIN_INSTALL_USAGE),
-            (vec!["--yes"], PLUGIN_INSTALL_USAGE),
-            (vec!["owner/repo", "--ref"], "missing value for --ref"),
-            (vec!["--unknown", "owner/repo"], "unknown option: --unknown"),
-            (
-                vec!["owner/repo", "extra/repo"],
-                "unknown option: extra/repo",
-            ),
-            (vec!["owner"], PLUGIN_INSTALL_USAGE),
-        ] {
-            let args = args.into_iter().map(String::from).collect::<Vec<_>>();
-            assert_eq!(
-                parse_plugin_install_args(&args).unwrap_err(),
-                expected_error,
-                "{args:?}"
-            );
         }
     }
 
@@ -2030,22 +1793,6 @@ mod tests {
     }
 
     #[test]
-    fn github_source_lookup_ignores_owner_and_repo_case() {
-        let source = GithubPluginSource::parse("OGULCANCELIK/HERDR-PLUGIN-EXAMPLES").unwrap();
-        let plugins = vec![github_plugin(
-            "examples.root",
-            "ogulcancelik",
-            "herdr-plugin-examples",
-            None,
-        )];
-
-        assert_eq!(
-            plugin_by_github_source(plugins, &source).unwrap().plugin_id,
-            "examples.root"
-        );
-    }
-
-    #[test]
     fn github_source_lookup_ignores_local_plugins() {
         let source = GithubPluginSource::parse("ogulcancelik/herdr-plugin-examples").unwrap();
         let mut plugin = github_plugin(
@@ -2057,24 +1804,6 @@ mod tests {
         plugin.source = PluginSourceInfo::default();
 
         assert!(plugin_by_github_source([plugin], &source).is_none());
-    }
-
-    #[test]
-    fn update_target_revalidation_allows_state_changes_but_rejects_install_changes() {
-        let expected = github_plugin("examples.root", "owner", "repo", None);
-        let mut current = expected.clone();
-        current.enabled = false;
-        assert!(ensure_update_target_unchanged(&expected, Some(&current)).is_ok());
-
-        current.source.resolved_commit = Some("newer".to_string());
-        assert!(ensure_update_target_unchanged(&expected, Some(&current)).is_err());
-        current = expected.clone();
-        current.source = PluginSourceInfo::default();
-        assert!(ensure_update_target_unchanged(&expected, Some(&current)).is_err());
-        current = expected.clone();
-        current.manifest_path.push_str(".reinstalled");
-        assert!(ensure_update_target_unchanged(&expected, Some(&current)).is_err());
-        assert!(ensure_update_target_unchanged(&expected, None).is_err());
     }
 
     #[test]

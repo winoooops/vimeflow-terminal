@@ -7,15 +7,10 @@ const gio = @import("gio");
 const glib = @import("glib");
 const gobject = @import("gobject");
 const gtk = @import("gtk");
-const global = @import("../../global.zig");
 
 pub fn fromFilename(path: [:0]const u8) ?*gtk.MediaFile {
     assert(std.fs.path.isAbsolute(path));
-    std.Io.Dir.accessAbsolute(
-        global.io(),
-        path,
-        .{ .read = true },
-    ) catch |err| {
+    std.fs.accessAbsolute(path, .{ .mode = .read_only }) catch |err| {
         log.warn("unable to access {s}: {t}", .{ path, err });
         return null;
     };

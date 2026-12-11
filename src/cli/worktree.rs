@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use crate::api::schema::{
     WorktreeCreateParams, WorktreeListParams, WorktreeOpenParams, WorktreeRemoveParams,
 };
@@ -28,7 +29,6 @@ pub(super) fn run_worktree_command(args: &[String]) -> std::io::Result<i32> {
 fn worktree_list(args: &[String]) -> std::io::Result<i32> {
     let mut workspace_id = None;
     let mut cwd = None;
-    let mut trust_repository = false;
 
     let mut index = 0;
     while index < args.len() {
@@ -49,10 +49,6 @@ fn worktree_list(args: &[String]) -> std::io::Result<i32> {
                 cwd = Some(normalize_path_arg(value)?);
                 index += 2;
             }
-            "--trust-repository" => {
-                trust_repository = true;
-                index += 1;
-            }
             "--json" => index += 1,
             other => {
                 eprintln!("unknown option: {other}");
@@ -61,17 +57,11 @@ fn worktree_list(args: &[String]) -> std::io::Result<i32> {
         }
     }
     if workspace_id.is_some() && cwd.is_some() {
-        eprintln!(
-            "usage: vimeflow worktree list [--workspace ID | --cwd PATH] [--trust-repository]"
-        );
+        eprintln!("usage: vimeflow worktree list [--workspace ID | --cwd PATH]");
         return Ok(2);
     }
 
-    super::runtime::worktree_list(WorktreeListParams {
-        workspace_id,
-        cwd,
-        trust_repository,
-    })
+    super::runtime::worktree_list(WorktreeListParams { workspace_id, cwd })
 }
 
 fn worktree_create(args: &[String]) -> std::io::Result<i32> {
@@ -82,7 +72,6 @@ fn worktree_create(args: &[String]) -> std::io::Result<i32> {
     let mut path = None;
     let mut label = None;
     let mut focus = false;
-    let mut trust_repository = false;
 
     let mut index = 0;
     while index < args.len() {
@@ -143,10 +132,6 @@ fn worktree_create(args: &[String]) -> std::io::Result<i32> {
                 focus = false;
                 index += 1;
             }
-            "--trust-repository" => {
-                trust_repository = true;
-                index += 1;
-            }
             "--json" => index += 1,
             other => {
                 eprintln!("unknown option: {other}");
@@ -156,7 +141,7 @@ fn worktree_create(args: &[String]) -> std::io::Result<i32> {
     }
     if workspace_id.is_some() && cwd.is_some() {
         eprintln!(
-            "usage: vimeflow worktree create [--workspace ID | --cwd PATH] [--branch NAME] [--base REF] [--path PATH] [--label TEXT] [--focus] [--no-focus] [--trust-repository]"
+            "usage: vimeflow worktree create [--workspace ID | --cwd PATH] [--branch NAME] [--base REF] [--path PATH] [--label TEXT] [--focus] [--no-focus]"
         );
         return Ok(2);
     }
@@ -169,7 +154,6 @@ fn worktree_create(args: &[String]) -> std::io::Result<i32> {
         path,
         label,
         focus,
-        trust_repository,
     })
 }
 
@@ -180,7 +164,6 @@ fn worktree_open(args: &[String]) -> std::io::Result<i32> {
     let mut branch = None;
     let mut label = None;
     let mut focus = false;
-    let mut trust_repository = false;
 
     let mut index = 0;
     while index < args.len() {
@@ -233,10 +216,6 @@ fn worktree_open(args: &[String]) -> std::io::Result<i32> {
                 focus = false;
                 index += 1;
             }
-            "--trust-repository" => {
-                trust_repository = true;
-                index += 1;
-            }
             "--json" => index += 1,
             other => {
                 eprintln!("unknown option: {other}");
@@ -246,13 +225,13 @@ fn worktree_open(args: &[String]) -> std::io::Result<i32> {
     }
     if workspace_id.is_some() && cwd.is_some() {
         eprintln!(
-            "usage: vimeflow worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus] [--trust-repository]"
+            "usage: vimeflow worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus]"
         );
         return Ok(2);
     }
     if path.is_some() == branch.is_some() {
         eprintln!(
-            "usage: vimeflow worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus] [--trust-repository]"
+            "usage: vimeflow worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus]"
         );
         return Ok(2);
     }
@@ -264,14 +243,12 @@ fn worktree_open(args: &[String]) -> std::io::Result<i32> {
         branch,
         label,
         focus,
-        trust_repository,
     })
 }
 
 fn worktree_remove(args: &[String]) -> std::io::Result<i32> {
     let mut workspace_id = None;
     let mut force = false;
-    let mut trust_repository = false;
 
     let mut index = 0;
     while index < args.len() {
@@ -288,10 +265,6 @@ fn worktree_remove(args: &[String]) -> std::io::Result<i32> {
                 force = true;
                 index += 1;
             }
-            "--trust-repository" => {
-                trust_repository = true;
-                index += 1;
-            }
             "--json" => index += 1,
             other => {
                 eprintln!("unknown option: {other}");
@@ -301,40 +274,29 @@ fn worktree_remove(args: &[String]) -> std::io::Result<i32> {
     }
 
     let Some(workspace_id) = workspace_id else {
-        eprintln!("usage: vimeflow worktree remove --workspace ID [--force] [--trust-repository]");
+        eprintln!("usage: vimeflow worktree remove --workspace ID [--force]");
         return Ok(2);
     };
 
     super::runtime::worktree_remove(WorktreeRemoveParams {
         workspace_id,
         force,
-        trust_repository,
     })
 }
 
 fn print_worktree_help() {
-    eprintln!("vimeflow worktree commands:");
-    eprintln!("  vimeflow worktree list [--workspace ID | --cwd PATH] [--trust-repository]");
+    eprintln!("herdr worktree commands:");
+    eprintln!("  herdr worktree list [--workspace ID | --cwd PATH]");
     eprintln!(
-        "  vimeflow worktree create [--workspace ID | --cwd PATH] [--branch NAME] [--base REF] [--path PATH] [--label TEXT] [--focus] [--no-focus] [--trust-repository]"
+        "  herdr worktree create [--workspace ID | --cwd PATH] [--branch NAME] [--base REF] [--path PATH] [--label TEXT] [--focus] [--no-focus]"
     );
     eprintln!(
-        "  vimeflow worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus] [--trust-repository]"
+        "  herdr worktree open [--workspace ID | --cwd PATH] (--path PATH | --branch NAME) [--label TEXT] [--focus] [--no-focus]"
     );
-    eprintln!("  vimeflow worktree remove --workspace ID [--force] [--trust-repository]");
+    eprintln!("  herdr worktree remove --workspace ID [--force]");
 }
 
 fn normalize_path_arg(value: &str) -> std::io::Result<String> {
-    if super::target::is_remote() {
-        if super::target::remote_path_is_absolute(value) || value == "~" || value.starts_with("~/")
-        {
-            return Ok(value.to_owned());
-        }
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "remote worktree paths must be absolute or start with ~/",
-        ));
-    }
     let path = crate::worktree::expand_tilde_path(value);
     let absolute = if path.is_absolute() {
         path
@@ -342,24 +304,4 @@ fn normalize_path_arg(value: &str) -> std::io::Result<String> {
         std::env::current_dir()?.join(path)
     };
     Ok(absolute.display().to_string())
-}
-
-#[cfg(test)]
-mod machine_tests {
-    #[test]
-    fn remote_worktree_paths_are_not_expanded_on_the_caller_machine() {
-        crate::cli::target::with_test_client(crate::api::client::ApiClient::local(), || {
-            for path in [
-                "~/Projects/herdr",
-                "/Users/can/Projects/herdr",
-                r"C:\work\repo",
-                "C:/work/repo",
-                r"\\host\share\repo",
-            ] {
-                assert_eq!(super::normalize_path_arg(path).unwrap(), path);
-            }
-            assert!(super::normalize_path_arg("../other").is_err());
-            assert!(super::normalize_path_arg("C:relative").is_err());
-        });
-    }
 }

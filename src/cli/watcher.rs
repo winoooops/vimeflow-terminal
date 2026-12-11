@@ -10,12 +10,12 @@ pub(crate) fn coexistence_warnings<'a>(
     let mut warnings = Vec::new();
     if watcher_enabled && enabled.contains(WATCHER_PLUGIN_ID) {
         warnings.push(
-            "standalone agent watcher is enabled alongside the built-in watcher; disable it with `vimeflow plugin disable herdr-agent-watcher`",
+            "standalone agent watcher is enabled alongside the built-in watcher; disable it with `herdr plugin disable herdr-agent-watcher`",
         );
     }
     if title_sync_enabled && enabled.contains(TITLE_SYNC_PLUGIN_ID) {
         warnings.push(
-            "standalone title sync is enabled alongside built-in title sync; disable it with `vimeflow plugin disable herdr-agent-title-sync`",
+            "standalone title sync is enabled alongside built-in title sync; disable it with `herdr plugin disable herdr-agent-title-sync`",
         );
     }
     warnings
@@ -208,8 +208,8 @@ mod platform {
                 ["herdr-agent-watcher", "herdr-agent-title-sync"].into_iter(),
             );
             assert_eq!(warnings.len(), 2);
-            assert!(warnings[0].contains("vimeflow plugin disable herdr-agent-watcher"));
-            assert!(warnings[1].contains("vimeflow plugin disable herdr-agent-title-sync"));
+            assert!(warnings[0].contains("herdr plugin disable herdr-agent-watcher"));
+            assert!(warnings[1].contains("herdr plugin disable herdr-agent-title-sync"));
         }
     }
 }

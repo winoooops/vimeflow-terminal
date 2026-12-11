@@ -117,7 +117,7 @@ pub const Parser = struct {
                 const line = written[idx..];
 
                 if (parseBlockTerminator(line)) |terminator| {
-                    const output = std.mem.trimEnd(
+                    const output = std.mem.trimRight(
                         u8,
                         written[0..idx],
                         "\r\n",

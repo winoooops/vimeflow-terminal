@@ -1,9 +1,10 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::time::{Duration, Instant};
 
 use crate::api::schema::{
     AgentPromptParams, AgentPromptWaitOptions, AgentReadParams, AgentRenameParams,
-    AgentSendKeysParams, AgentStartParams, AgentTarget, AgentWaitParams, EmptyParams, ErrorBody,
-    ErrorResponse, Method, PaneProcessInfoParams, PaneTarget, ReadFormat, ReadSource, Request,
+    AgentSendKeysParams, AgentStartParams, AgentTarget, AgentWaitParams, EmptyParams, Method,
+    PaneProcessInfoParams, PaneTarget, ReadFormat, ReadSource, Request,
 };
 
 const AGENT_START_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -115,24 +116,10 @@ fn agent_explain(args: &[String]) -> std::io::Result<i32> {
             return Ok(2);
         }
         let Some(agent_label) = agent else {
-            eprintln!("vimeflow agent explain --file requires --agent LABEL");
+            eprintln!("herdr agent explain --file requires --agent LABEL");
             return Ok(2);
         };
-        let content = match std::fs::read_to_string(&path) {
-            Ok(content) => content,
-            Err(err) => {
-                let response = ErrorResponse {
-                    id: "cli:agent:explain".into(),
-                    error: ErrorBody {
-                        code: "agent_explain_file_read_failed".into(),
-                        message: format!("failed to read agent explain file {path}: {err}"),
-                    },
-                };
-                let response = serde_json::to_string(&response).map_err(std::io::Error::other)?;
-                eprintln!("{response}");
-                return Ok(1);
-            }
-        };
+        let content = std::fs::read_to_string(path)?;
         crate::detect::manifest::explain_to_json_value(&crate::detect::manifest::explain_for_label(
             &agent_label,
             &content,
@@ -612,12 +599,6 @@ fn wait_for_named_agent(
                     "agent_not_ready",
                     format!("agent {name} is blocked during startup and is not ready for prompts"),
                 ))),
-                Some("unknown")
-                    if expected_kind == "codex"
-                        && agent["interactive_ready"].as_bool() == Some(true) =>
-                {
-                    Some(Ok(agent.clone()))
-                }
                 Some("working" | "unknown") => None,
                 Some("idle" | "done") if agent["interactive_ready"].as_bool() == Some(true) => {
                     Some(Ok(agent.clone()))
@@ -842,11 +823,7 @@ fn agent_prompt(args: &[String]) -> std::io::Result<i32> {
         method: Method::AgentPrompt(AgentPromptParams {
             target: target.clone(),
             text: text.clone(),
-            wait: wait.then_some(AgentPromptWaitOptions {
-                until,
-                timeout_ms,
-                submission_deadline: None,
-            }),
+            wait: wait.then_some(AgentPromptWaitOptions { until, timeout_ms }),
         }),
     })?;
     super::print_response(&response)
@@ -932,24 +909,22 @@ fn agent_read(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn print_agent_help() {
-    eprintln!("vimeflow agent commands:");
-    eprintln!("  vimeflow agent list");
-    eprintln!("  vimeflow agent get <target>");
-    eprintln!("  vimeflow agent read <target> [--source visible|recent|recent-unwrapped|detection] [--lines N] [--format text|ansi] [--ansi]");
-    eprintln!("  vimeflow agent send-keys <target> <key> [key ...]");
+    eprintln!("herdr agent commands:");
+    eprintln!("  herdr agent list");
+    eprintln!("  herdr agent get <target>");
+    eprintln!("  herdr agent read <target> [--source visible|recent|recent-unwrapped|detection] [--lines N] [--format text|ansi] [--ansi]");
+    eprintln!("  herdr agent send-keys <target> <key> [key ...]");
+    eprintln!("  herdr agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]");
+    eprintln!("  herdr agent rename <target> <name>|--clear");
+    eprintln!("  herdr agent focus <target>");
+    eprintln!("  herdr agent wait <target> [--until STATUS]... [--timeout MS]");
+    eprintln!("  herdr agent attach <target> [--takeover]");
     eprintln!(
-        "  vimeflow agent prompt <target> <text> [--wait] [--until STATUS]... [--timeout MS]"
+        "  herdr agent start <name> --kind KIND --pane ID [--timeout MS] [-- <agent-args...>]"
     );
-    eprintln!("  vimeflow agent rename <target> <name>|--clear");
-    eprintln!("  vimeflow agent focus <target>");
-    eprintln!("  vimeflow agent wait <target> [--until STATUS]... [--timeout MS]");
-    eprintln!("  vimeflow agent attach <target> [--takeover]");
+    eprintln!("  herdr agent explain <target> [--json|--format text|json] [--verbose]");
     eprintln!(
-        "  vimeflow agent start <name> --kind KIND --pane ID [--timeout MS] [-- <agent-args...>]"
-    );
-    eprintln!("  vimeflow agent explain <target> [--json|--format text|json] [--verbose]");
-    eprintln!(
-        "  vimeflow agent explain --file PATH --agent LABEL [--json|--format text|json] [--verbose]"
+        "  herdr agent explain --file PATH --agent LABEL [--json|--format text|json] [--verbose]"
     );
     eprintln!("  targets accept unique agent names and pane ids that currently host agents");
     eprintln!("  kinds: {}", super::spec::agent_kind_values().join("|"));

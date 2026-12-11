@@ -4,7 +4,7 @@ use herdr_agent_watcher::daemon::{DaemonHandle, DaemonOptions};
 use tracing::{error, warn};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
-const DISABLE_COMMAND: &str = "vimeflow plugin disable herdr-agent-watcher";
+const DISABLE_COMMAND: &str = "herdr plugin disable herdr-agent-watcher";
 
 pub(super) struct EmbeddedWatcher {
     handle: Option<DaemonHandle>,

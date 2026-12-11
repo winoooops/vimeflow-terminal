@@ -27,6 +27,25 @@ separate product branch.
 
 `origin` points to the fork and `upstream` points to `herdrdev/herdr`.
 
+## 2026-12 rollback: squashed upstream merges dropped fork features
+
+The upstream merges for herdr v0.9.0 (#22, `28b6bf33`) and v0.9.5 (#23,
+`cbe02944`) were squash-merged, and their conflict resolution kept upstream's
+side for most fork-owned code. The tab island, Agents sidebar cards, trace
+navigation, compact-rail agent marks and part of title sync were removed from
+`main` as a result.
+
+`main` was restored to the last complete fork state, `107ca3e6` (herdr v0.8.2
+plus all Vimeflow features). The later fork commits (#24, #25, #26 and the
+release CI fixes) were replayed on top, and the result was committed forward.
+History was not rewritten. The release workflow's Zig pin follows the vendored
+libghostty-vt and is back to 0.15.2.
+
+The v0.9.x upstream merge will be redone as its own reviewed PR that ports each
+fork feature onto upstream's restructured input and tab modules. Upstream
+merges must use a real merge commit (not a squash), so that `git merge-base`
+keeps tracking the upstream release that was merged.
+
 ## Removed paths and upstream merge policy
 
 `REMOVED_PATHS` is the machine-readable deletion registry. Each non-comment

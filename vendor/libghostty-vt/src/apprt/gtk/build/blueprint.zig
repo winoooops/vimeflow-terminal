@@ -6,7 +6,10 @@
 //! Example: blueprint.zig 1 5 output.ui input.blp
 
 const std = @import("std");
-const adw_c = @import("adw_c");
+
+pub const c = @cImport({
+    @cInclude("adwaita.h");
+});
 
 pub const blueprint_compiler_help =
     \\
@@ -23,24 +26,23 @@ pub const blueprint_compiler_help =
 ;
 
 const adwaita_version = std.SemanticVersion{
-    .major = adw_c.ADW_MAJOR_VERSION,
-    .minor = adw_c.ADW_MINOR_VERSION,
-    .patch = adw_c.ADW_MICRO_VERSION,
+    .major = c.ADW_MAJOR_VERSION,
+    .minor = c.ADW_MINOR_VERSION,
+    .patch = c.ADW_MICRO_VERSION,
 };
-
 const required_blueprint_version = std.SemanticVersion{
     .major = 0,
     .minor = 16,
     .patch = 0,
 };
 
-pub fn main(init: std.process.Init) !void {
+pub fn main() !void {
     var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
     defer _ = debug_allocator.deinit();
     const alloc = debug_allocator.allocator();
 
     // Get our args
-    var it = try init.minimal.args.iterateAllocator(alloc);
+    var it = try std.process.argsWithAllocator(alloc);
     defer it.deinit();
     _ = it.next(); // Skip argv0
     const arg_major = it.next() orelse return error.NoMajorVersion;
@@ -61,37 +63,51 @@ pub fn main(init: std.process.Init) !void {
             \\compile this blueprint. Please install it, ensure that it is
             \\available on your PATH, and then retry building Ghostty.
         , .{required_adwaita_version});
-        std.process.exit(1);
+        std.posix.exit(1);
     }
 
     // Version checks
     {
-        const blueprint_compiler = std.process.run(alloc, init.io, .{
-            .argv = &.{ "blueprint-compiler", "--version" },
-        }) catch |err| switch (err) {
+        var stdout: std.ArrayListUnmanaged(u8) = .empty;
+        defer stdout.deinit(alloc);
+        var stderr: std.ArrayListUnmanaged(u8) = .empty;
+        defer stderr.deinit(alloc);
+
+        var blueprint_compiler = std.process.Child.init(
+            &.{
+                "blueprint-compiler",
+                "--version",
+            },
+            alloc,
+        );
+        blueprint_compiler.stdout_behavior = .Pipe;
+        blueprint_compiler.stderr_behavior = .Pipe;
+        try blueprint_compiler.spawn();
+        try blueprint_compiler.collectOutput(
+            alloc,
+            &stdout,
+            &stderr,
+            std.math.maxInt(u16),
+        );
+        const term = blueprint_compiler.wait() catch |err| switch (err) {
             error.FileNotFound => {
                 std.debug.print(
                     \\`blueprint-compiler` not found.
                 ++ blueprint_compiler_help,
                     .{required_blueprint_version},
                 );
-                std.process.exit(1);
+                std.posix.exit(1);
             },
             else => return err,
         };
-        defer {
-            alloc.free(blueprint_compiler.stdout);
-            alloc.free(blueprint_compiler.stderr);
-        }
-
-        switch (blueprint_compiler.term) {
-            .exited => |rc| if (rc != 0) std.process.exit(1),
+        switch (term) {
+            .Exited => |rc| if (rc != 0) std.process.exit(1),
             else => std.process.exit(1),
         }
 
         const version = try std.SemanticVersion.parse(std.mem.trim(
             u8,
-            blueprint_compiler.stdout,
+            stdout.items,
             &std.ascii.whitespace,
         ));
         if (version.order(required_blueprint_version) == .lt) {
@@ -100,45 +116,57 @@ pub fn main(init: std.process.Init) !void {
             ++ blueprint_compiler_help,
                 .{required_blueprint_version},
             );
-            std.process.exit(1);
+            std.posix.exit(1);
         }
     }
 
     // Compilation
     {
-        const blueprint_compiler = std.process.run(alloc, init.io, .{
-            .argv = &.{
+        var stdout: std.ArrayListUnmanaged(u8) = .empty;
+        defer stdout.deinit(alloc);
+        var stderr: std.ArrayListUnmanaged(u8) = .empty;
+        defer stderr.deinit(alloc);
+
+        var blueprint_compiler = std.process.Child.init(
+            &.{
                 "blueprint-compiler",
                 "compile",
                 "--output",
                 output,
                 input,
             },
-        }) catch |err| switch (err) {
+            alloc,
+        );
+        blueprint_compiler.stdout_behavior = .Pipe;
+        blueprint_compiler.stderr_behavior = .Pipe;
+        try blueprint_compiler.spawn();
+        try blueprint_compiler.collectOutput(
+            alloc,
+            &stdout,
+            &stderr,
+            std.math.maxInt(u16),
+        );
+        const term = blueprint_compiler.wait() catch |err| switch (err) {
             error.FileNotFound => {
                 std.debug.print(
                     \\`blueprint-compiler` not found.
                 ++ blueprint_compiler_help,
                     .{required_blueprint_version},
                 );
-                std.process.exit(1);
+                std.posix.exit(1);
             },
             else => return err,
         };
-        defer {
-            alloc.free(blueprint_compiler.stdout);
-            alloc.free(blueprint_compiler.stderr);
-        }
 
-        switch (blueprint_compiler.term) {
-            .exited => |rc| {
+        switch (term) {
+            .Exited => |rc| {
                 if (rc != 0) {
-                    std.debug.print("{s}", .{blueprint_compiler.stderr});
+                    std.debug.print("{s}", .{stderr.items});
                     std.process.exit(1);
                 }
             },
             else => {
-                std.debug.print("{s}", .{blueprint_compiler.stderr});
+                std.debug.print("{s}", .{stderr.items});
                 std.process.exit(1);
             },
         }

@@ -42,7 +42,8 @@
  * @code{.c}
  * // Create a terminal and feed it some VT data that changes modes
  * GhosttyTerminal terminal;
- * ghostty_terminal_new(NULL, &terminal, 80, 24);
+ * ghostty_terminal_new(NULL, &terminal,
+ *     (GhosttyTerminalOptions){.cols = 80, .rows = 24, .max_scrollback = 0});
  *
  * // Application might write data that enables Kitty keyboard protocol, etc.
  * ghostty_terminal_vt_write(terminal, vt_data, vt_len);

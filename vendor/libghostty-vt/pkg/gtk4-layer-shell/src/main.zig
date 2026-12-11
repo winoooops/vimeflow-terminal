@@ -1,6 +1,8 @@
 const std = @import("std");
 
-const c = @import("c");
+const c = @cImport({
+    @cInclude("gtk4-layer-shell.h");
+});
 const gdk = @import("gdk");
 const gtk = @import("gtk");
 
