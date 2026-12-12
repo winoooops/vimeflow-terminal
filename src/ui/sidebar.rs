@@ -1062,7 +1062,8 @@ pub(super) fn render_sidebar_collapsed(app: &AppState, frame: &mut Frame, area: 
             }
             let position = detail_idx + 1;
             let position_style = Style::default().fg(p.overlay0);
-            let (icon, icon_style) = state_icon(detail.state, detail.seen, app.status_indicators, p);
+            let (icon, icon_style) =
+                state_icon(detail.state, detail.seen, app.status_indicators, p);
             let leading = match (app.compact_rail_leading, app.compact_rail_numbers) {
                 (CompactRailLeading::Number, _) | (CompactRailLeading::Inherit, true) => {
                     RailLeading::Number {
