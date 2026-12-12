@@ -33,18 +33,21 @@ The upstream merges for herdr v0.9.0 (#22, `28b6bf33`) and v0.9.5 (#23,
 `cbe02944`) were squash-merged, and their conflict resolution kept upstream's
 side for most fork-owned code. The tab island, Agents sidebar cards, trace
 navigation, compact-rail agent marks and part of title sync were removed from
-`main` as a result.
+`main` as a result. The earlier v0.8.2 merge (#21, `107ca3e6`) had already
+landed with red fork CI and broke tests, although it kept the fork features.
 
-`main` was restored to the last complete fork state, `107ca3e6` (herdr v0.8.2
-plus all Vimeflow features). The later fork commits (#24, #25, #26 and the
-release CI fixes) were replayed on top, and the result was committed forward.
-History was not rewritten. The release workflow's Zig pin follows the vendored
-libghostty-vt and is back to 0.15.2.
+`main` was restored to `b811085a` (#20), the last state with all Vimeflow
+features and passing fork CI tests. That puts the upstream base back at herdr
+v0.8.0. The later fork commits (#24, #25, #26 and the release CI fixes) were
+replayed on top, and the result was committed forward without rewriting
+history. The release workflow's Zig pin follows the vendored libghostty-vt
+(0.15.2).
 
-The v0.9.x upstream merge will be redone as its own reviewed PR that ports each
-fork feature onto upstream's restructured input and tab modules. Upstream
+The v0.8.2, v0.9.0 and v0.9.5 upstream merges will be redone as reviewed PRs
+that port each fork feature onto upstream's restructured modules. Upstream
 merges must use a real merge commit (not a squash), so that `git merge-base`
-keeps tracking the upstream release that was merged.
+keeps tracking the upstream release that was merged, and they must not land
+with red fork CI.
 
 ## Removed paths and upstream merge policy
 

@@ -180,11 +180,10 @@ fn home_dir_uses_userprofile_when_home_is_missing() {
 fn windows_supports_portable_integrations() {
     use crate::api::schema::IntegrationTarget;
 
-    assert!(integration_target_supported(IntegrationTarget::Hermes));
-    assert!(integration_target_supported(IntegrationTarget::Cursor));
-    assert!(integration_target_supported(IntegrationTarget::Devin));
-    assert!(integration_target_supported(IntegrationTarget::Mastracode));
-    assert!(integration_target_supported(IntegrationTarget::Grok));
+    assert!(!integration_target_supported(IntegrationTarget::Hermes));
+    assert!(!integration_target_supported(IntegrationTarget::Cursor));
+    assert!(!integration_target_supported(IntegrationTarget::Devin));
+    assert!(!integration_target_supported(IntegrationTarget::Mastracode));
 
     assert!(integration_target_supported(IntegrationTarget::Pi));
     assert!(integration_target_supported(IntegrationTarget::Omp));
@@ -196,12 +195,11 @@ fn windows_supports_portable_integrations() {
     assert!(integration_target_supported(IntegrationTarget::Droid));
     assert!(integration_target_supported(IntegrationTarget::Kimi));
     assert!(integration_target_supported(IntegrationTarget::Qodercli));
-    assert!(integration_target_supported(IntegrationTarget::Qwen));
 }
 
 #[cfg(windows)]
 #[test]
-fn windows_availability_includes_native_integrations() {
+fn windows_availability_excludes_unsupported_integrations() {
     use crate::api::schema::IntegrationTarget;
 
     let _lock = integration_env_lock();
@@ -219,17 +217,15 @@ fn windows_availability_includes_native_integrations() {
     fs::write(bin.join("cursor-agent.cmd"), "@echo off\r\n").unwrap();
     fs::write(bin.join("devin.cmd"), "@echo off\r\n").unwrap();
     fs::write(bin.join("mastracode.cmd"), "@echo off\r\n").unwrap();
-    fs::write(bin.join("grok.cmd"), "@echo off\r\n").unwrap();
 
     assert!(integration_target_available(IntegrationTarget::Pi));
     assert!(integration_target_available(IntegrationTarget::Omp));
     assert!(integration_target_available(IntegrationTarget::Opencode));
     assert!(integration_target_available(IntegrationTarget::Kilo));
-    assert!(integration_target_available(IntegrationTarget::Hermes));
-    assert!(integration_target_available(IntegrationTarget::Cursor));
-    assert!(integration_target_available(IntegrationTarget::Devin));
-    assert!(integration_target_available(IntegrationTarget::Mastracode));
-    assert!(integration_target_available(IntegrationTarget::Grok));
+    assert!(!integration_target_available(IntegrationTarget::Hermes));
+    assert!(!integration_target_available(IntegrationTarget::Cursor));
+    assert!(!integration_target_available(IntegrationTarget::Devin));
+    assert!(!integration_target_available(IntegrationTarget::Mastracode));
 
     if let Some(path) = original_path {
         std::env::set_var("PATH", path);
@@ -237,6 +233,41 @@ fn windows_availability_includes_native_integrations() {
         std::env::remove_var("PATH");
     }
     let _ = fs::remove_dir_all(base);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_install_rejects_unsupported_integration_before_config_lookup() {
+    use crate::api::schema::IntegrationTarget;
+
+    let _lock = integration_env_lock();
+    let original_home = std::env::var_os("HOME");
+    let original_userprofile = std::env::var_os("USERPROFILE");
+    let original_homedrive = std::env::var_os("HOMEDRIVE");
+    let original_homepath = std::env::var_os("HOMEPATH");
+    std::env::remove_var("HOME");
+    std::env::remove_var("USERPROFILE");
+    std::env::remove_var("HOMEDRIVE");
+    std::env::remove_var("HOMEPATH");
+
+    let err = install_target(IntegrationTarget::Hermes).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "hermes integration is not supported on Windows"
+    );
+
+    if let Some(home) = original_home {
+        std::env::set_var("HOME", home);
+    }
+    if let Some(userprofile) = original_userprofile {
+        std::env::set_var("USERPROFILE", userprofile);
+    }
+    if let Some(homedrive) = original_homedrive {
+        std::env::set_var("HOMEDRIVE", homedrive);
+    }
+    if let Some(homepath) = original_homepath {
+        std::env::set_var("HOMEPATH", homepath);
+    }
 }
 
 #[test]
