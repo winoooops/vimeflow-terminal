@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -8,25 +9,10 @@ use crate::api::schema::{
     ReadSource, Request, SplitDirection,
 };
 
-macro_rules! print {
-    ($($arg:tt)*) => {{
-        crate::platform::begin_cli_output();
-        std::print!($($arg)*);
-    }};
-}
-
-macro_rules! println {
-    ($($arg:tt)*) => {{
-        crate::platform::begin_cli_output();
-        std::println!($($arg)*);
-    }};
-}
-
 mod agent;
 mod api;
 mod completion;
 mod integration;
-mod machine;
 mod notification;
 mod pane;
 mod plugin;
@@ -37,7 +23,6 @@ mod server_not_running;
 mod spec;
 mod status;
 mod tab;
-mod target;
 pub(crate) mod watcher;
 mod workspace;
 mod worktree;
@@ -46,15 +31,6 @@ const TERMINAL_SESSION_OBSERVE_USAGE: &str =
     "usage: vimeflow terminal session observe <target> [--cols N] [--rows N]";
 const TERMINAL_SESSION_CONTROL_USAGE: &str =
     "usage: vimeflow terminal session control <target> [--takeover] [--cols N] [--rows N]";
-pub(crate) const AGENT_HELP_FOOTER: &str = concat!(
-    "Are you an AI? Use these resources ONLY IF your task specifically asks you to:\n",
-    "  Help a human understand or set up Herdr for the first time:\n",
-    "    https://herdr.dev/agent-guide.md\n",
-    "  Debug or investigate a problem with Herdr:\n",
-    "    https://herdr.dev/llms.txt\n",
-    "  Control Herdr panes, agents, or workspaces:\n",
-    "    SKIP if a Herdr skill is already in your context. Otherwise run: vimeflow --skill",
-);
 
 pub(crate) fn parse_token_assignment(raw: &str) -> Result<(String, Option<String>), String> {
     let Some((key, value)) = raw.split_once('=') else {
@@ -95,10 +71,6 @@ pub(super) fn print_read_response(response: &serde_json::Value) -> std::io::Resu
     Ok(0)
 }
 
-pub(crate) fn maybe_run_machine(args: &[String]) -> Option<std::io::Result<CommandOutcome>> {
-    target::maybe_run(args)
-}
-
 pub fn maybe_run(args: &[String]) -> std::io::Result<CommandOutcome> {
     let Some(command) = args.get(1).map(|arg| arg.as_str()) else {
         return Ok(CommandOutcome::NotCli);
@@ -120,7 +92,6 @@ pub fn maybe_run(args: &[String]) -> std::io::Result<CommandOutcome> {
         "completion" | "completions" => completion::run_completion_command(&args[2..])?,
         "config" => run_config_command(&args[2..])?,
         "channel" => run_channel_command(&args[2..])?,
-        "machine" => machine::run_machine_command(&args[2..])?,
         "workspace" => workspace::run_workspace_command(&args[2..])?,
         "worktree" => worktree::run_worktree_command(&args[2..])?,
         "tab" => tab::run_tab_command(&args[2..])?,
@@ -158,6 +129,11 @@ fn run_channel_command(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn channel_set(args: &[String]) -> std::io::Result<i32> {
+    if crate::update::updates_disabled() {
+        eprintln!("update channels are disabled in the vimeflow tracking fork; see FORK.md");
+        return Ok(1);
+    }
+
     let Some(channel) = parse_channel_set_arg(args) else {
         eprintln!("usage: vimeflow channel set <stable|preview>");
         return Ok(2);
@@ -217,7 +193,6 @@ fn channel_set(args: &[String]) -> std::io::Result<i32> {
         ChannelSetInstallAction::RunSelfUpdate => {}
     }
 
-    crate::platform::end_cli_output();
     if let Err(err) = crate::update::self_update(crate::update::SelfUpdateOptions::default()) {
         eprintln!("update failed: {err}");
         eprintln!("Run `vimeflow update` to retry.");
@@ -240,6 +215,12 @@ fn channel_set_rejection(
     channel: &str,
     install_rejection: Option<&'static str>,
 ) -> Option<&'static str> {
+    if cfg!(windows) && channel == "stable" {
+        return Some(
+            "stable channel is not available on Windows yet; Windows builds are preview-only",
+        );
+    }
+
     if channel == "preview" {
         return install_rejection;
     }
@@ -263,9 +244,9 @@ fn channel_set_install_action(
 }
 
 fn print_channel_help() {
-    eprintln!("vimeflow channel commands:");
-    eprintln!("  vimeflow channel show                  print the configured update channel");
-    eprintln!("  vimeflow channel set <stable|preview>  choose the update channel");
+    eprintln!("herdr channel commands:");
+    eprintln!("  herdr channel show                  print the configured update channel");
+    eprintln!("  herdr channel set <stable|preview>  choose the update channel");
 }
 
 fn run_config_command(args: &[String]) -> std::io::Result<i32> {
@@ -713,12 +694,12 @@ fn terminal_title(args: &[String]) -> std::io::Result<i32> {
         }
         Some("help" | "--help" | "-h") => {
             eprintln!("usage: vimeflow terminal title set <title>");
-            eprintln!("       vimeflow terminal title clear");
+            eprintln!("       herdr terminal title clear");
             Ok(0)
         }
         _ => {
             eprintln!("usage: vimeflow terminal title set <title>");
-            eprintln!("       vimeflow terminal title clear");
+            eprintln!("       herdr terminal title clear");
             Ok(2)
         }
     }
@@ -771,7 +752,7 @@ pub(super) fn send_ok_request(method: Method) -> std::io::Result<i32> {
 }
 
 pub(super) fn send_request(request: &Request) -> std::io::Result<serde_json::Value> {
-    let client = target::api_client()?;
+    let client = ApiClient::local();
     ensure_server_protocol_compatible(&client, &request.id)?;
     client
         .request_value(request)
@@ -779,21 +760,24 @@ pub(super) fn send_request(request: &Request) -> std::io::Result<serde_json::Val
 }
 
 pub(super) fn send_request_unchecked(request: &Request) -> std::io::Result<serde_json::Value> {
-    let client = target::api_client()?;
+    let client = ApiClient::local();
     client
         .request_value(request)
         .map_err(|err| map_server_not_running_or_io(err, &request.id, &client))
 }
 
 fn ensure_server_protocol_compatible(client: &ApiClient, request_id: &str) -> std::io::Result<()> {
-    let status = target::server_status(client)
+    let status = client
+        .status()
         .map_err(|err| map_server_not_running_or_io(err, request_id, client))?;
     let server_protocol = status
         .protocol
         .ok_or_else(|| std::io::Error::other("server ping did not include a protocol version"))?;
-    let Some(response) =
-        protocol_guard::mismatch_response(request_id, server_protocol, &target::restart_guidance())
-    else {
+    let Some(response) = protocol_guard::mismatch_response(
+        request_id,
+        server_protocol,
+        &crate::session::active_restart_after_update_guidance(),
+    ) else {
         return Ok(());
     };
 
@@ -840,9 +824,6 @@ fn map_server_not_running_or_io(
     request_id: &str,
     client: &ApiClient,
 ) -> std::io::Error {
-    if target::is_remote() {
-        return target::remote_error(api_client_error_to_io(err));
-    }
     match err {
         ApiClientError::Io(io_err) if server_not_running_error(&io_err) => {
             server_not_running::reported_error(server_not_running::response(
@@ -942,25 +923,6 @@ pub(super) fn parse_u64_flag(flag: &str, value: &str) -> std::io::Result<u64> {
         .map_err(|_| std::io::Error::other(format!("invalid value for {flag}: {value}")))
 }
 
-/// Expand `--flag=value` tokens into separate `--flag` and `value` tokens so
-/// the hand-rolled subcommand parsers accept the same `--flag=value` form the
-/// clap-generated help and completions imply. Only `value_options` are split:
-/// boolean and unknown options keep their attached value so they still reach
-/// the parser's unknown-option branch.
-pub(super) fn expand_equals_args(args: &[String], value_options: &[&str]) -> Vec<String> {
-    let mut expanded = Vec::with_capacity(args.len());
-    for arg in args {
-        match arg.split_once('=') {
-            Some((flag, value)) if value_options.contains(&flag) => {
-                expanded.push(flag.to_string());
-                expanded.push(value.to_string());
-            }
-            _ => expanded.push(arg.clone()),
-        }
-    }
-    expanded
-}
-
 fn parse_session_json_only(args: &[String], usage: &str) -> Result<bool, i32> {
     match args {
         [] => Ok(false),
@@ -975,11 +937,8 @@ fn parse_session_json_only(args: &[String], usage: &str) -> Result<bool, i32> {
 fn parse_session_name_and_json(args: &[String], usage: &str) -> Result<(String, bool), i32> {
     let mut name = None;
     let mut json = false;
-    let mut options_ended = false;
     for arg in args {
-        if !options_ended && arg == "--" {
-            options_ended = true;
-        } else if !options_ended && arg == "--json" {
+        if arg == "--json" {
             json = true;
         } else if name.is_none() {
             name = Some(arg.clone());
@@ -1002,9 +961,7 @@ fn print_session_table(sessions: &[crate::session::SessionInfo]) {
         println!(
             "{:<20} {:<8} {:<48} {}",
             session.name,
-            if session.connection_error.is_some() {
-                "unavailable"
-            } else if session.running {
+            if session.running {
                 "running"
             } else {
                 "stopped"
@@ -1012,9 +969,6 @@ fn print_session_table(sessions: &[crate::session::SessionInfo]) {
             session.session_dir,
             session.socket_path
         );
-        if let Some(error) = &session.connection_error {
-            println!("  {error}");
-        }
     }
 }
 
@@ -1032,27 +986,27 @@ fn print_session_error(code: &str, message: &str) {
 }
 
 fn print_config_help() {
-    eprintln!("vimeflow config commands:");
-    eprintln!("  vimeflow config check  validate config.toml and print diagnostics");
-    eprintln!("  vimeflow config reset-keys  back up config.toml and remove custom keybindings");
+    eprintln!("herdr config commands:");
+    eprintln!("  herdr config check  validate config.toml and print diagnostics");
+    eprintln!("  herdr config reset-keys  back up config.toml and remove custom keybindings");
 }
 
 fn print_terminal_help() {
-    eprintln!("vimeflow terminal commands:");
-    eprintln!("  vimeflow terminal attach <terminal_id> [--takeover]");
-    eprintln!("  vimeflow terminal session control <target> [--takeover] [--cols N] [--rows N]");
-    eprintln!("  vimeflow terminal session observe <target> [--cols N] [--rows N]");
-    eprintln!("  vimeflow terminal title set <title>");
-    eprintln!("  vimeflow terminal title clear");
+    eprintln!("herdr terminal commands:");
+    eprintln!("  herdr terminal attach <terminal_id> [--takeover]");
+    eprintln!("  herdr terminal session control <target> [--takeover] [--cols N] [--rows N]");
+    eprintln!("  herdr terminal session observe <target> [--cols N] [--rows N]");
+    eprintln!("  herdr terminal title set <title>");
+    eprintln!("  herdr terminal title clear");
     eprintln!("  detach from direct attach with ctrl+b q; send literal ctrl+b with ctrl+b ctrl+b");
 }
 
 fn print_session_help() {
-    eprintln!("vimeflow session commands:");
-    eprintln!("  vimeflow session list [--json]");
-    eprintln!("  vimeflow session attach <name>");
-    eprintln!("  vimeflow session stop <name> [--json]");
-    eprintln!("  vimeflow session delete <name> [--json]");
+    eprintln!("herdr session commands:");
+    eprintln!("  herdr session list [--json]");
+    eprintln!("  herdr session attach <name>");
+    eprintln!("  herdr session stop <name> [--json]");
+    eprintln!("  herdr session delete <name> [--json]");
     eprintln!("  use 'default' as <name> to target the default session for stop");
 }
 
@@ -1080,16 +1034,36 @@ mod tests {
     }
 
     #[test]
-    fn channel_set_only_applies_package_rejection_to_preview() {
+    fn channel_set_rejects_package_managed_preview_before_config_write() {
         assert_eq!(
             super::channel_set_rejection("preview", Some("no preview")),
             Some("no preview")
         );
         assert_eq!(
             super::channel_set_rejection("stable", Some("no preview")),
-            None
+            if cfg!(windows) {
+                Some(
+                    "stable channel is not available on Windows yet; Windows builds are preview-only",
+                )
+            } else {
+                None
+            }
         );
         assert_eq!(super::channel_set_rejection("preview", None), None);
+    }
+
+    #[test]
+    fn channel_set_rejects_stable_only_on_windows() {
+        assert_eq!(
+            super::channel_set_rejection("stable", None),
+            if cfg!(windows) {
+                Some(
+                    "stable channel is not available on Windows yet; Windows builds are preview-only",
+                )
+            } else {
+                None
+            }
+        );
     }
 
     #[test]
@@ -1102,16 +1076,6 @@ mod tests {
             super::channel_set_install_action(None),
             super::ChannelSetInstallAction::RunSelfUpdate
         );
-    }
-
-    #[test]
-    fn session_name_parser_accepts_option_terminator() {
-        for name in ["-h", "--json"] {
-            assert_eq!(
-                super::parse_session_name_and_json(&["--".to_string(), name.to_string()], "usage",),
-                Ok((name.to_string(), false))
-            );
-        }
     }
 
     #[test]
@@ -1166,30 +1130,5 @@ mod tests {
             &client,
         );
         assert!(!super::server_not_running::was_reported(&mapped));
-    }
-
-    #[test]
-    fn expand_equals_args_splits_value_options_only() {
-        // Known value options split; values may contain `=`. Boolean and
-        // unknown options keep the attached form so parsers still reject them.
-        let args = vec![
-            "--match=a=b".to_string(),
-            "name=value".to_string(),
-            "--raw=value".to_string(),
-            "--bogus=value".to_string(),
-            "--timeout=5000".to_string(),
-        ];
-        assert_eq!(
-            super::expand_equals_args(&args, &["--match", "--timeout"]),
-            vec![
-                "--match",
-                "a=b",
-                "name=value",
-                "--raw=value",
-                "--bogus=value",
-                "--timeout",
-                "5000",
-            ]
-        );
     }
 }

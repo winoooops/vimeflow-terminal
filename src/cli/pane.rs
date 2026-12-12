@@ -1,12 +1,12 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use crate::api::schema::{
     Method, OutputMatch, PaneCurrentParams, PaneDirection, PaneEdgesParams,
-    PaneFocusDirectionParams, PaneInputSetParams, PaneLayoutParams, PaneListParams,
-    PaneMoveDestination, PaneMoveParams, PaneNeighborParams, PaneProcessInfoParams, PaneReadParams,
+    PaneFocusDirectionParams, PaneLayoutParams, PaneListParams, PaneMoveDestination,
+    PaneMoveParams, PaneNeighborParams, PaneProcessInfoParams, PaneReadParams,
     PaneReleaseAgentParams, PaneRenameParams, PaneReportAgentParams, PaneReportAgentSessionParams,
-    PaneReportMetadataParams, PaneResizeParams, PaneRightClickTarget, PaneSendInputParams,
-    PaneSendKeysParams, PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneTarget,
-    PaneWaitForOutputParams, PaneZoomMode, PaneZoomParams, ReadFormat, ReadSource, Request,
-    SplitDirection,
+    PaneReportMetadataParams, PaneResizeParams, PaneSendInputParams, PaneSendKeysParams,
+    PaneSendTextParams, PaneSplitParams, PaneSwapParams, PaneTarget, PaneWaitForOutputParams,
+    PaneZoomMode, PaneZoomParams, ReadFormat, ReadSource, Request, SplitDirection,
 };
 
 pub(super) fn run_pane_command(args: &[String]) -> std::io::Result<i32> {
@@ -28,7 +28,6 @@ pub(super) fn run_pane_command(args: &[String]) -> std::io::Result<i32> {
         "zoom" => pane_zoom(&args[1..]),
         "read" => pane_read(&args[1..]),
         "rename" => pane_rename(&args[1..]),
-        "input" => pane_input(&args[1..]),
         "split" => pane_split(&args[1..]),
         "swap" => pane_swap(&args[1..]),
         "move" => pane_move(&args[1..]),
@@ -98,7 +97,9 @@ fn pane_get(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn pane_current(args: &[String]) -> std::io::Result<i32> {
-    let env_pane_id = super::target::caller_pane_id();
+    let env_pane_id = std::env::var("HERDR_PANE_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     let caller_pane_id = match parse_pane_current_args(args, env_pane_id.as_deref()) {
         Ok(caller_pane_id) => caller_pane_id,
         Err(message) => {
@@ -139,7 +140,7 @@ fn parse_pane_current_args(
 }
 
 fn pane_layout(args: &[String]) -> std::io::Result<i32> {
-    let pane_id = match parse_optional_current_pane_args_from_env(args) {
+    let pane_id = match parse_optional_current_pane_args(args) {
         Ok(pane_id) => pane_id,
         Err(message) => {
             eprintln!("{message}");
@@ -154,7 +155,7 @@ fn pane_layout(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn pane_process_info(args: &[String]) -> std::io::Result<i32> {
-    let pane_id = match parse_optional_current_pane_args_from_env(args) {
+    let pane_id = match parse_optional_current_pane_args(args) {
         Ok(pane_id) => pane_id,
         Err(message) => {
             eprintln!("{message}");
@@ -169,7 +170,7 @@ fn pane_process_info(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn pane_edges(args: &[String]) -> std::io::Result<i32> {
-    let pane_id = match parse_optional_current_pane_args_from_env(args) {
+    let pane_id = match parse_optional_current_pane_args(args) {
         Ok(pane_id) => pane_id,
         Err(message) => {
             eprintln!("{message}");
@@ -222,15 +223,7 @@ fn pane_resize(args: &[String]) -> std::io::Result<i32> {
     super::runtime::pane_resize(params)
 }
 
-fn parse_optional_current_pane_args_from_env(args: &[String]) -> Result<Option<String>, String> {
-    let env_pane_id = super::target::caller_pane_id();
-    parse_optional_current_pane_args(args, env_pane_id.as_deref())
-}
-
-fn parse_optional_current_pane_args(
-    args: &[String],
-    env_pane_id: Option<&str>,
-) -> Result<Option<String>, String> {
+fn parse_optional_current_pane_args(args: &[String]) -> Result<Option<String>, String> {
     let mut pane_id = None;
     let mut index = 0;
     while index < args.len() {
@@ -243,7 +236,7 @@ fn parse_optional_current_pane_args(
                 index += 2;
             }
             "--current" => {
-                pane_id = env_pane_id.map(super::normalize_pane_id);
+                pane_id = None;
                 index += 1;
             }
             other => return Err(format!("unknown option: {other}")),
@@ -450,55 +443,42 @@ fn pane_rename(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn pane_read(args: &[String]) -> std::io::Result<i32> {
-    let params = match parse_pane_read_args(args) {
-        Ok(params) => params,
-        Err(message) => {
-            eprintln!("{message}");
-            return Ok(2);
-        }
+    let Some(raw_pane_id) = args.first() else {
+        eprintln!("usage: vimeflow pane read <pane_id> [--source visible|recent|recent-unwrapped] [--lines N] [--format text|ansi] [--ansi]");
+        return Ok(2);
     };
 
-    let response = super::send_request(&Request {
-        id: "cli:pane:read".into(),
-        method: Method::PaneRead(params),
-    })?;
-
-    super::print_read_response(&response)
-}
-
-fn parse_pane_read_args(args: &[String]) -> Result<PaneReadParams, String> {
-    const USAGE: &str = "usage: vimeflow pane read <pane_id> [--source visible|recent|recent-unwrapped|detection] [--lines N] [--format text|ansi] [--ansi] [--raw]";
-
-    let args = super::expand_equals_args(args, &["--source", "--lines", "--format"]);
-    let mut pane_id = None;
+    let pane_id = super::normalize_pane_id(raw_pane_id);
     let mut source = ReadSource::Recent;
     let mut lines = None;
     let mut format = ReadFormat::Text;
     let mut strip_ansi = true;
 
-    let mut index = 0;
+    let mut index = 1;
     while index < args.len() {
         match args[index].as_str() {
             "--source" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --source".into());
+                    eprintln!("missing value for --source");
+                    return Ok(2);
                 };
-                source = super::parse_read_source(value).map_err(|err| err.to_string())?;
+                source = super::parse_read_source(value)?;
                 index += 2;
             }
             "--lines" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --lines".into());
+                    eprintln!("missing value for --lines");
+                    return Ok(2);
                 };
-                lines =
-                    Some(super::parse_u32_flag("--lines", value).map_err(|err| err.to_string())?);
+                lines = Some(super::parse_u32_flag("--lines", value)?);
                 index += 2;
             }
             "--format" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --format".into());
+                    eprintln!("missing value for --format");
+                    return Ok(2);
                 };
-                format = super::parse_read_format(value).map_err(|err| err.to_string())?;
+                format = super::parse_read_format(value)?;
                 index += 2;
             }
             "--ansi" => {
@@ -510,113 +490,32 @@ fn parse_pane_read_args(args: &[String]) -> Result<PaneReadParams, String> {
                 strip_ansi = false;
                 index += 1;
             }
-            option if option.starts_with('-') => {
-                return Err(format!("unknown option: {option}"));
-            }
-            positional => {
-                if pane_id.is_some() {
-                    return Err(format!("unexpected argument: {positional}"));
-                }
-                pane_id = Some(super::normalize_pane_id(positional));
-                index += 1;
+            other => {
+                eprintln!("unknown option: {other}");
+                return Ok(2);
             }
         }
     }
 
-    let Some(pane_id) = pane_id else {
-        return Err(USAGE.into());
-    };
+    let response = super::send_request(&Request {
+        id: "cli:pane:read".into(),
+        method: Method::PaneRead(PaneReadParams {
+            pane_id,
+            source,
+            lines,
+            format,
+            strip_ansi,
+            intent: crate::api::schema::ReadIntent::Interactive,
+        }),
+    })?;
 
-    Ok(PaneReadParams {
-        pane_id,
-        source,
-        lines,
-        format,
-        strip_ansi,
-        intent: crate::api::schema::ReadIntent::Interactive,
-    })
-}
-
-fn pane_input(args: &[String]) -> std::io::Result<i32> {
-    let env_pane_id = super::target::caller_pane_id();
-    let params = match parse_pane_input_args(args, env_pane_id.as_deref()) {
-        Ok(params) => params,
-        Err(message) => {
-            eprintln!("{message}");
-            return Ok(2);
-        }
-    };
-    super::runtime::pane_input_set(params)
-}
-
-fn parse_pane_input_args(
-    args: &[String],
-    env_pane_id: Option<&str>,
-) -> Result<PaneInputSetParams, String> {
-    const USAGE: &str =
-        "usage: vimeflow pane input [<pane_id>|--pane ID|--current] --right-click vimeflow|pane";
-
-    let args = super::expand_equals_args(args, &["--pane", "--right-click"]);
-    let mut pane_id = None;
-    let mut right_click = None;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--pane" => {
-                if pane_id.is_some() {
-                    return Err("provide only one pane selector".into());
-                }
-                let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --pane".into());
-                };
-                pane_id = Some(super::normalize_pane_id(value));
-                index += 2;
-            }
-            "--current" => {
-                if pane_id.is_some() {
-                    return Err("provide only one pane selector".into());
-                }
-                pane_id = Some(
-                    env_pane_id
-                        .map(super::normalize_pane_id)
-                        .ok_or("--current requires HERDR_PANE_ID")?,
-                );
-                index += 1;
-            }
-            "--right-click" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --right-click".into());
-                };
-                right_click = Some(parse_right_click_target(value)?);
-                index += 2;
-            }
-            option if option.starts_with('-') => return Err(format!("unknown option: {option}")),
-            positional => {
-                if pane_id.is_some() {
-                    return Err(format!("unexpected argument: {positional}"));
-                }
-                pane_id = Some(super::normalize_pane_id(positional));
-                index += 1;
-            }
-        }
-    }
-
-    Ok(PaneInputSetParams {
-        pane_id: pane_id.ok_or(USAGE)?,
-        right_click: right_click.ok_or(USAGE)?,
-    })
-}
-
-fn parse_right_click_target(value: &str) -> Result<PaneRightClickTarget, String> {
-    match value {
-        "vimeflow" => Ok(PaneRightClickTarget::Herdr),
-        "pane" => Ok(PaneRightClickTarget::Pane),
-        _ => Err(format!("invalid right-click target: {value}")),
-    }
+    super::print_read_response(&response)
 }
 
 fn pane_split(args: &[String]) -> std::io::Result<i32> {
-    let env_pane_id = super::target::caller_pane_id();
+    let env_pane_id = std::env::var("HERDR_PANE_ID")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     let params = match parse_pane_split_args(args, env_pane_id.as_deref()) {
         Ok(params) => params,
         Err(message) => {
@@ -632,14 +531,12 @@ fn parse_pane_split_args(
     args: &[String],
     env_pane_id: Option<&str>,
 ) -> Result<PaneSplitParams, String> {
-    let args = super::expand_equals_args(args, &["--right-click"]);
     let mut env = std::collections::HashMap::new();
-    let mut pane_id = env_pane_id.map(super::normalize_pane_id);
+    let mut pane_id = None;
     let mut direction = None;
     let mut ratio = None;
     let mut cwd = None;
     let mut focus = false;
-    let mut right_click = PaneRightClickTarget::Herdr;
 
     let mut index = 0;
     if args
@@ -659,11 +556,7 @@ fn parse_pane_split_args(
                 index += 2;
             }
             "--current" => {
-                pane_id = Some(
-                    env_pane_id
-                        .map(super::normalize_pane_id)
-                        .ok_or("--current requires HERDR_PANE_ID")?,
-                );
+                pane_id = env_pane_id.map(super::normalize_pane_id);
                 index += 1;
             }
             "--direction" => {
@@ -694,13 +587,6 @@ fn parse_pane_split_args(
                 cwd = Some(value.clone());
                 index += 2;
             }
-            "--right-click" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --right-click".into());
-                };
-                right_click = parse_right_click_target(value)?;
-                index += 2;
-            }
             "--focus" => {
                 focus = true;
                 index += 1;
@@ -723,7 +609,7 @@ fn parse_pane_split_args(
 
     let Some(direction) = direction else {
         return Err(
-            "usage: vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click vimeflow|pane] [--focus] [--no-focus]"
+            "usage: vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--focus] [--no-focus]"
                 .into(),
         );
     };
@@ -735,7 +621,6 @@ fn parse_pane_split_args(
         ratio,
         cwd,
         focus,
-        right_click,
         env,
     })
 }
@@ -909,7 +794,7 @@ fn parse_pane_move_args(args: &[String]) -> Result<PaneMoveParams, String> {
 }
 
 fn pane_move_usage() -> String {
-    "usage: vimeflow pane move <pane_id> --tab <tab_id> --split right|down [--target-pane ID] [--ratio FLOAT] [--focus|--no-focus]\n       vimeflow pane move <pane_id> --new-tab [--workspace ID] [--label TEXT] [--focus|--no-focus]\n       vimeflow pane move <pane_id> --new-workspace [--label TEXT] [--tab-label TEXT] [--focus|--no-focus]"
+    "usage: vimeflow pane move <pane_id> --tab <tab_id> --split right|down [--target-pane ID] [--ratio FLOAT] [--focus|--no-focus]\n       herdr pane move <pane_id> --new-tab [--workspace ID] [--label TEXT] [--focus|--no-focus]\n       herdr pane move <pane_id> --new-workspace [--label TEXT] [--tab-label TEXT] [--focus|--no-focus]"
         .into()
 }
 
@@ -974,7 +859,7 @@ fn parse_pane_swap_args(args: &[String]) -> Result<PaneSwapParams, String> {
             })
         }
         _ => Err(
-            "usage: vimeflow pane swap --direction left|right|up|down [--pane ID|--current]\n       vimeflow pane swap --source-pane ID --target-pane ID"
+            "usage: vimeflow pane swap --direction left|right|up|down [--pane ID|--current]\n       herdr pane swap --source-pane ID --target-pane ID"
                 .into(),
         ),
     }
@@ -1053,42 +938,28 @@ fn pane_run(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn pane_wait_output(args: &[String]) -> std::io::Result<i32> {
-    let params = match parse_pane_wait_output_args(args) {
-        Ok(params) => params,
-        Err(message) => {
-            eprintln!("{message}");
-            return Ok(2);
-        }
+    let Some(raw_pane_id) = args.first() else {
+        eprintln!("usage: vimeflow pane wait-output <pane_id> (--match TEXT | --regex PATTERN) [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--raw]");
+        return Ok(2);
     };
-
-    super::print_response(&super::send_request(&Request {
-        id: "cli:pane:wait-output".into(),
-        method: Method::PaneWaitForOutput(params),
-    })?)
-}
-
-fn parse_pane_wait_output_args(args: &[String]) -> Result<PaneWaitForOutputParams, String> {
-    const USAGE: &str = "usage: vimeflow pane wait-output <pane_id> (--match TEXT | --regex PATTERN) [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--raw]";
-
-    let args = super::expand_equals_args(
-        args,
-        &["--match", "--regex", "--source", "--lines", "--timeout"],
-    );
-    let mut pane_id = None;
+    let pane_id = super::normalize_pane_id(raw_pane_id);
     let mut source = ReadSource::Recent;
     let mut lines = None;
     let mut timeout_ms = None;
     let mut strip_ansi = true;
     let mut matcher = None;
-    let mut index = 0;
+    let mut index = 1;
     while index < args.len() {
         match args[index].as_str() {
-            option @ ("--match" | "--regex") => {
+            "--match" | "--regex" => {
+                let option = args[index].as_str();
                 let Some(value) = args.get(index + 1) else {
-                    return Err(format!("missing value for {option}"));
+                    eprintln!("missing value for {option}");
+                    return Ok(2);
                 };
                 if matcher.is_some() {
-                    return Err("--match and --regex are mutually exclusive".into());
+                    eprintln!("--match and --regex are mutually exclusive");
+                    return Ok(2);
                 }
                 matcher = Some(if option == "--regex" {
                     OutputMatch::Regex {
@@ -1103,76 +974,62 @@ fn parse_pane_wait_output_args(args: &[String]) -> Result<PaneWaitForOutputParam
             }
             "--source" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --source".into());
+                    eprintln!("missing value for --source");
+                    return Ok(2);
                 };
-                source = super::parse_read_source(value).map_err(|err| err.to_string())?;
+                source = super::parse_read_source(value)?;
                 index += 2;
             }
             "--lines" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --lines".into());
+                    eprintln!("missing value for --lines");
+                    return Ok(2);
                 };
-                lines =
-                    Some(super::parse_u32_flag("--lines", value).map_err(|err| err.to_string())?);
+                lines = Some(super::parse_u32_flag("--lines", value)?);
                 index += 2;
             }
             "--timeout" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err("missing value for --timeout".into());
+                    eprintln!("missing value for --timeout");
+                    return Ok(2);
                 };
-                timeout_ms =
-                    Some(super::parse_u64_flag("--timeout", value).map_err(|err| err.to_string())?);
+                timeout_ms = Some(super::parse_u64_flag("--timeout", value)?);
                 index += 2;
             }
             "--raw" => {
                 strip_ansi = false;
                 index += 1;
             }
-            option if option.starts_with('-') => {
-                return Err(format!("unknown option: {option}"));
-            }
-            positional => {
-                if pane_id.is_some() {
-                    return Err(format!("unexpected argument: {positional}"));
-                }
-                pane_id = Some(super::normalize_pane_id(positional));
-                index += 1;
+            other => {
+                eprintln!("unknown option: {other}");
+                return Ok(2);
             }
         }
     }
-    let Some(pane_id) = pane_id else {
-        return Err(USAGE.into());
-    };
     let Some(matcher) = matcher else {
-        return Err("missing required --match or --regex".into());
+        eprintln!("missing required --match or --regex");
+        return Ok(2);
     };
-    Ok(PaneWaitForOutputParams {
-        pane_id,
-        source,
-        lines,
-        r#match: matcher,
-        timeout_ms,
-        strip_ansi,
-    })
+    super::print_response(&super::send_request(&Request {
+        id: "cli:pane:wait-output".into(),
+        method: Method::PaneWaitForOutput(PaneWaitForOutputParams {
+            pane_id,
+            source,
+            lines,
+            r#match: matcher,
+            timeout_ms,
+            strip_ansi,
+        }),
+    })?)
 }
 
 fn pane_report_agent(args: &[String]) -> std::io::Result<i32> {
-    const USAGE: &str = "usage: vimeflow pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [-- <resume-command...>]";
+    let Some(raw_pane_id) = args.first() else {
+        eprintln!("usage: vimeflow pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH]");
+        return Ok(2);
+    };
 
-    let (args, resume_argv) = split_resume_argv(args);
-    let args = super::expand_equals_args(
-        args,
-        &[
-            "--source",
-            "--agent",
-            "--state",
-            "--message",
-            "--seq",
-            "--agent-session-id",
-            "--agent-session-path",
-        ],
-    );
-    let mut pane_id = None;
+    let pane_id = super::normalize_pane_id(raw_pane_id);
     let mut source = None;
     let mut agent = None;
     let mut state = None;
@@ -1181,7 +1038,7 @@ fn pane_report_agent(args: &[String]) -> std::io::Result<i32> {
     let mut agent_session_id = None;
     let mut agent_session_path = None;
 
-    let mut index = 0;
+    let mut index = 1;
     while index < args.len() {
         match args[index].as_str() {
             "--source" => {
@@ -1240,25 +1097,13 @@ fn pane_report_agent(args: &[String]) -> std::io::Result<i32> {
                 agent_session_path = Some(value.clone());
                 index += 2;
             }
-            option if option.starts_with('-') => {
-                eprintln!("unknown option: {option}");
+            other => {
+                eprintln!("unknown option: {other}");
                 return Ok(2);
-            }
-            positional => {
-                if pane_id.is_some() {
-                    eprintln!("unexpected argument: {positional}");
-                    return Ok(2);
-                }
-                pane_id = Some(super::normalize_pane_id(positional));
-                index += 1;
             }
         }
     }
 
-    let Some(pane_id) = pane_id else {
-        eprintln!("{USAGE}");
-        return Ok(2);
-    };
     let Some(source) = source.and_then(|source| {
         let source = source.trim().to_string();
         (!source.is_empty()).then_some(source)
@@ -1284,33 +1129,16 @@ fn pane_report_agent(args: &[String]) -> std::io::Result<i32> {
         seq,
         agent_session_id,
         agent_session_path,
-        resume_argv,
     }))
 }
 
-fn split_resume_argv(args: &[String]) -> (&[String], Option<Vec<String>>) {
-    match args.iter().position(|arg| arg == "--") {
-        Some(separator) => (&args[..separator], Some(args[separator + 1..].to_vec())),
-        None => (args, None),
-    }
-}
-
 fn pane_report_agent_session(args: &[String]) -> std::io::Result<i32> {
-    const USAGE: &str = "usage: vimeflow pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [--session-start-source SOURCE] [-- <resume-command...>]";
+    let Some(raw_pane_id) = args.first() else {
+        eprintln!("usage: vimeflow pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [--session-start-source SOURCE]");
+        return Ok(2);
+    };
 
-    let (args, resume_argv) = split_resume_argv(args);
-    let args = super::expand_equals_args(
-        args,
-        &[
-            "--source",
-            "--agent",
-            "--seq",
-            "--agent-session-id",
-            "--agent-session-path",
-            "--session-start-source",
-        ],
-    );
-    let mut pane_id = None;
+    let pane_id = super::normalize_pane_id(raw_pane_id);
     let mut source = None;
     let mut agent = None;
     let mut seq = None;
@@ -1318,7 +1146,7 @@ fn pane_report_agent_session(args: &[String]) -> std::io::Result<i32> {
     let mut agent_session_path = None;
     let mut session_start_source = None;
 
-    let mut index = 0;
+    let mut index = 1;
     while index < args.len() {
         match args[index].as_str() {
             "--source" => {
@@ -1369,25 +1197,13 @@ fn pane_report_agent_session(args: &[String]) -> std::io::Result<i32> {
                 session_start_source = Some(value.clone());
                 index += 2;
             }
-            option if option.starts_with('-') => {
-                eprintln!("unknown option: {option}");
+            other => {
+                eprintln!("unknown option: {other}");
                 return Ok(2);
-            }
-            positional => {
-                if pane_id.is_some() {
-                    eprintln!("unexpected argument: {positional}");
-                    return Ok(2);
-                }
-                pane_id = Some(super::normalize_pane_id(positional));
-                index += 1;
             }
         }
     }
 
-    let Some(pane_id) = pane_id else {
-        eprintln!("{USAGE}");
-        return Ok(2);
-    };
     let Some(source) = source.and_then(|source| {
         let source = source.trim().to_string();
         (!source.is_empty()).then_some(source)
@@ -1409,7 +1225,6 @@ fn pane_report_agent_session(args: &[String]) -> std::io::Result<i32> {
             agent_session_id,
             agent_session_path,
             session_start_source,
-            resume_argv,
         },
     ))
 }
@@ -1673,39 +1488,38 @@ fn pane_report_metadata(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn print_pane_help() {
-    eprintln!("vimeflow pane commands:");
-    eprintln!("  vimeflow pane list [--workspace <workspace_id>]");
-    eprintln!("  vimeflow pane current [--pane ID|--current]");
-    eprintln!("  vimeflow pane get <pane_id>");
-    eprintln!("  vimeflow pane layout [--pane ID|--current]");
-    eprintln!("  vimeflow pane process-info [--pane ID|--current]");
-    eprintln!("  vimeflow pane neighbor --direction left|right|up|down [--pane ID|--current]");
-    eprintln!("  vimeflow pane edges [--pane ID|--current]");
-    eprintln!("  vimeflow pane focus --direction left|right|up|down [--pane ID|--current]");
+    eprintln!("herdr pane commands:");
+    eprintln!("  herdr pane list [--workspace <workspace_id>]");
+    eprintln!("  herdr pane current [--pane ID|--current]");
+    eprintln!("  herdr pane get <pane_id>");
+    eprintln!("  herdr pane layout [--pane ID|--current]");
+    eprintln!("  herdr pane process-info [--pane ID|--current]");
+    eprintln!("  herdr pane neighbor --direction left|right|up|down [--pane ID|--current]");
+    eprintln!("  herdr pane edges [--pane ID|--current]");
+    eprintln!("  herdr pane focus --direction left|right|up|down [--pane ID|--current]");
     eprintln!(
-        "  vimeflow pane resize --direction left|right|up|down [--amount FLOAT] [--pane ID|--current]"
+        "  herdr pane resize --direction left|right|up|down [--amount FLOAT] [--pane ID|--current]"
     );
-    eprintln!("  vimeflow pane zoom [<pane_id>|--pane ID|--current] [--toggle|--on|--off]");
-    eprintln!("  vimeflow pane rename <pane_id> <label>|--clear");
-    eprintln!("  vimeflow pane read <pane_id> [--source visible|recent|recent-unwrapped] [--lines N] [--format text|ansi] [--ansi]");
-    eprintln!("  vimeflow pane input [<pane_id>|--pane ID|--current] --right-click vimeflow|pane");
+    eprintln!("  herdr pane zoom [<pane_id>|--pane ID|--current] [--toggle|--on|--off]");
+    eprintln!("  herdr pane rename <pane_id> <label>|--clear");
+    eprintln!("  herdr pane read <pane_id> [--source visible|recent|recent-unwrapped] [--lines N] [--format text|ansi] [--ansi]");
     eprintln!(
-        "  vimeflow pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--right-click vimeflow|pane] [--focus] [--no-focus]"
+        "  herdr pane split [<pane_id>|--pane ID|--current] --direction right|down [--ratio FLOAT] [--cwd PATH] [--env KEY=VALUE] [--focus] [--no-focus]"
     );
-    eprintln!("  vimeflow pane swap --direction left|right|up|down [--pane ID|--current]");
-    eprintln!("  vimeflow pane swap --source-pane ID --target-pane ID");
-    eprintln!("  vimeflow pane move <pane_id> --tab <tab_id> --split right|down [--target-pane ID] [--ratio FLOAT] [--focus|--no-focus]");
-    eprintln!("  vimeflow pane move <pane_id> --new-tab [--workspace ID] [--label TEXT] [--focus|--no-focus]");
-    eprintln!("  vimeflow pane move <pane_id> --new-workspace [--label TEXT] [--tab-label TEXT] [--focus|--no-focus]");
-    eprintln!("  vimeflow pane close <pane_id>");
-    eprintln!("  vimeflow pane send-text <pane_id> <text>");
-    eprintln!("  vimeflow pane send-keys <pane_id> <key> [key ...]");
-    eprintln!("  vimeflow pane wait-output <pane_id> (--match TEXT | --regex PATTERN) [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--raw]");
-    eprintln!("  vimeflow pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH]");
-    eprintln!("  vimeflow pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH]");
-    eprintln!("  vimeflow pane release-agent <pane_id> --source ID --agent LABEL [--seq N]");
-    eprintln!("  vimeflow pane report-metadata <pane_id> --source ID [--agent LABEL] [--applies-to-source ID] [--title TEXT|--clear-title] [--display-agent TEXT|--clear-display-agent] [--state-label STATUS=TEXT] [--clear-state-labels] [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
-    eprintln!("  vimeflow pane run <pane_id> <command>");
+    eprintln!("  herdr pane swap --direction left|right|up|down [--pane ID|--current]");
+    eprintln!("  herdr pane swap --source-pane ID --target-pane ID");
+    eprintln!("  herdr pane move <pane_id> --tab <tab_id> --split right|down [--target-pane ID] [--ratio FLOAT] [--focus|--no-focus]");
+    eprintln!("  herdr pane move <pane_id> --new-tab [--workspace ID] [--label TEXT] [--focus|--no-focus]");
+    eprintln!("  herdr pane move <pane_id> --new-workspace [--label TEXT] [--tab-label TEXT] [--focus|--no-focus]");
+    eprintln!("  herdr pane close <pane_id>");
+    eprintln!("  herdr pane send-text <pane_id> <text>");
+    eprintln!("  herdr pane send-keys <pane_id> <key> [key ...]");
+    eprintln!("  herdr pane wait-output <pane_id> (--match TEXT | --regex PATTERN) [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--raw]");
+    eprintln!("  herdr pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH]");
+    eprintln!("  herdr pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH]");
+    eprintln!("  herdr pane release-agent <pane_id> --source ID --agent LABEL [--seq N]");
+    eprintln!("  herdr pane report-metadata <pane_id> --source ID [--agent LABEL] [--applies-to-source ID] [--title TEXT|--clear-title] [--display-agent TEXT|--clear-display-agent] [--state-label STATUS=TEXT] [--clear-state-labels] [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
+    eprintln!("  herdr pane run <pane_id> <command>");
 }
 
 #[cfg(test)]
@@ -1727,56 +1541,6 @@ mod tests {
         assert_eq!(params.target_pane_id, Some("issue-1".into()));
         assert_eq!(params.direction, crate::api::schema::SplitDirection::Right);
         assert_eq!(params.ratio, Some(0.333));
-        assert_eq!(params.right_click, PaneRightClickTarget::Herdr);
-    }
-
-    #[test]
-    fn parse_pane_split_args_accepts_pane_right_click_target() {
-        let params = parse_pane_split_args(
-            &args(&["--direction", "right", "--right-click", "pane"]),
-            None,
-        )
-        .unwrap();
-
-        assert_eq!(params.right_click, PaneRightClickTarget::Pane);
-    }
-
-    #[test]
-    fn parse_pane_input_args_requires_and_uses_calling_pane() {
-        let params = parse_pane_input_args(
-            &args(&["--current", "--right-click", "pane"]),
-            Some("issue-1:p1"),
-        )
-        .unwrap();
-
-        assert_eq!(params.pane_id, "issue-1:p1");
-        assert_eq!(params.right_click, PaneRightClickTarget::Pane);
-        assert!(
-            parse_pane_input_args(&args(&["--current", "--right-click", "pane"]), None).is_err()
-        );
-    }
-
-    #[test]
-    fn parse_pane_input_args_rejects_conflicting_selectors() {
-        assert!(parse_pane_input_args(
-            &args(&["pane-a", "--pane", "pane-b", "--right-click", "pane"]),
-            None,
-        )
-        .is_err());
-        assert!(parse_pane_input_args(
-            &args(&["--pane", "pane-a", "--current", "--right-click", "pane",]),
-            Some("pane-b"),
-        )
-        .is_err());
-    }
-
-    #[test]
-    fn parse_pane_split_args_accepts_equals_right_click_target() {
-        let params =
-            parse_pane_split_args(&args(&["--direction", "right", "--right-click=pane"]), None)
-                .unwrap();
-
-        assert_eq!(params.right_click, PaneRightClickTarget::Pane);
     }
 
     #[test]
@@ -1792,38 +1556,31 @@ mod tests {
     }
 
     #[test]
-    fn parse_pane_split_args_current_without_env_is_rejected() {
-        assert!(parse_pane_split_args(&args(&["--direction", "down", "--current"]), None).is_err());
-    }
-
-    #[test]
-    fn parse_pane_split_args_omitted_target_uses_caller() {
-        let params = parse_pane_split_args(
-            &args(&["--no-focus", "--direction", "right", "--cwd", "/var/tmp"]),
-            Some("w1:p2"),
-        )
-        .unwrap();
-
-        assert_eq!(params.target_pane_id, Some("w1:p2".into()));
-        assert!(!params.focus);
-    }
-
-    #[test]
-    fn parse_pane_split_args_without_caller_keeps_focused_fallback() {
-        let params = parse_pane_split_args(&args(&["--direction", "down"]), None).unwrap();
+    fn parse_pane_split_args_current_without_env_keeps_focused_fallback() {
+        let params =
+            parse_pane_split_args(&args(&["--direction", "down", "--current"]), None).unwrap();
 
         assert_eq!(params.target_pane_id, None);
+        assert_eq!(params.direction, crate::api::schema::SplitDirection::Down);
     }
 
     #[test]
-    fn parse_pane_split_args_explicit_target_overrides_caller() {
-        for target in [args(&["w2:p3"]), args(&["--pane", "w2:p3"])] {
-            let mut input = target;
-            input.extend(args(&["--direction", "right"]));
-            let params = parse_pane_split_args(&input, Some("w1:p2")).unwrap();
+    fn parse_pane_split_args_omitted_target_keeps_focused_fallback() {
+        let params =
+            parse_pane_split_args(&args(&["--direction", "down"]), Some("issue-1")).unwrap();
 
-            assert_eq!(params.target_pane_id, Some("w2:p3".into()));
-        }
+        assert_eq!(params.target_pane_id, None);
+        assert_eq!(params.direction, crate::api::schema::SplitDirection::Down);
+    }
+
+    #[test]
+    fn parse_pane_split_args_accepts_pane_option() {
+        let params =
+            parse_pane_split_args(&args(&["--pane", "issue-2", "--direction", "right"]), None)
+                .unwrap();
+
+        assert_eq!(params.target_pane_id, Some("issue-2".into()));
+        assert_eq!(params.direction, crate::api::schema::SplitDirection::Right);
     }
 
     #[test]
@@ -1982,32 +1739,8 @@ mod tests {
     }
 
     #[test]
-    fn parse_optional_current_pane_args_accepts_current_target() {
-        let pane_id =
-            parse_optional_current_pane_args(&args(&["--current"]), Some("issue-1")).unwrap();
-
-        assert_eq!(pane_id, Some("issue-1".into()));
-    }
-
-    #[test]
-    fn parse_optional_current_pane_args_current_without_env_keeps_focused_fallback() {
-        let pane_id = parse_optional_current_pane_args(&args(&["--current"]), None).unwrap();
-
-        assert_eq!(pane_id, None);
-    }
-
-    #[test]
-    fn parse_optional_current_pane_args_omitted_target_keeps_focused_fallback() {
-        let pane_id = parse_optional_current_pane_args(&args(&[]), Some("issue-1")).unwrap();
-
-        assert_eq!(pane_id, None);
-    }
-
-    #[test]
     fn parse_optional_current_pane_args_accepts_explicit_pane() {
-        let pane_id =
-            parse_optional_current_pane_args(&args(&["--pane", "issue-2"]), Some("issue-1"))
-                .unwrap();
+        let pane_id = parse_optional_current_pane_args(&args(&["--pane", "issue-2"])).unwrap();
 
         assert_eq!(pane_id, Some("issue-2".into()));
     }
@@ -2035,91 +1768,5 @@ mod tests {
         assert_eq!(params.pane_id, Some("issue-2".into()));
         assert_eq!(params.direction, PaneDirection::Left);
         assert_eq!(params.amount, Some(0.125));
-    }
-
-    #[test]
-    fn parse_pane_read_args_defaults_with_bare_pane_id() {
-        let params = parse_pane_read_args(&args(&["issue-1"])).unwrap();
-
-        assert_eq!(params.pane_id, "issue-1");
-        assert_eq!(params.source, ReadSource::Recent);
-        assert_eq!(params.lines, None);
-        assert_eq!(params.format, ReadFormat::Text);
-        assert!(params.strip_ansi);
-    }
-
-    #[test]
-    fn parse_pane_read_args_accepts_space_separated_options() {
-        let params = parse_pane_read_args(&args(&[
-            "issue-1", "--source", "visible", "--lines", "5", "--ansi",
-        ]))
-        .unwrap();
-
-        assert_eq!(params.pane_id, "issue-1");
-        assert_eq!(params.source, ReadSource::Visible);
-        assert_eq!(params.lines, Some(5));
-        assert_eq!(params.format, ReadFormat::Ansi);
-    }
-
-    #[test]
-    fn parse_pane_read_args_accepts_reordered_equals_options() {
-        let params =
-            parse_pane_read_args(&args(&["--source=visible", "--lines=5", "issue-1"])).unwrap();
-
-        assert_eq!(params.pane_id, "issue-1");
-        assert_eq!(params.source, ReadSource::Visible);
-        assert_eq!(params.lines, Some(5));
-    }
-
-    #[test]
-    fn parse_pane_wait_output_args_accepts_space_separated_options() {
-        let params = parse_pane_wait_output_args(&args(&[
-            "issue-1",
-            "--match",
-            "ready",
-            "--timeout",
-            "5000",
-        ]))
-        .unwrap();
-
-        assert_eq!(params.pane_id, "issue-1");
-        assert_eq!(
-            params.r#match,
-            OutputMatch::Substring {
-                value: "ready".into()
-            }
-        );
-        assert_eq!(params.timeout_ms, Some(5000));
-        assert_eq!(params.source, ReadSource::Recent);
-        assert!(params.strip_ansi);
-    }
-
-    #[test]
-    fn parse_pane_wait_output_args_accepts_reordered_equals_options() {
-        let params =
-            parse_pane_wait_output_args(&args(&["--match=a=b", "--timeout=100", "issue-1"]))
-                .unwrap();
-
-        assert_eq!(params.pane_id, "issue-1");
-        assert_eq!(
-            params.r#match,
-            OutputMatch::Substring {
-                value: "a=b".into()
-            }
-        );
-        assert_eq!(params.timeout_ms, Some(100));
-    }
-
-    #[test]
-    fn parse_pane_wait_output_args_requires_matcher() {
-        let err = parse_pane_wait_output_args(&args(&["issue-1"])).unwrap_err();
-        assert!(err.contains("missing required --match or --regex"));
-    }
-
-    #[test]
-    fn parse_pane_wait_output_args_rejects_conflicting_matchers() {
-        let err = parse_pane_wait_output_args(&args(&["issue-1", "--match", "a", "--regex", "b"]))
-            .unwrap_err();
-        assert!(err.contains("mutually exclusive"));
     }
 }

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::HashMap;
 
 use crate::api::schema::{
@@ -94,7 +95,6 @@ fn workspace_create(args: &[String]) -> std::io::Result<i32> {
     }
 
     super::runtime::workspace_create(WorkspaceCreateParams {
-        source_workspace_id: None,
         cwd,
         focus,
         label,
@@ -226,28 +226,25 @@ fn workspace_report_metadata(args: &[String]) -> std::io::Result<i32> {
 }
 
 fn workspace_close(args: &[String]) -> std::io::Result<i32> {
-    let (raw_workspace_id, close_group) = match args {
-        [workspace_id] => (workspace_id, false),
-        [workspace_id, flag] if flag == "--group" => (workspace_id, true),
-        _ => {
-            eprintln!("usage: vimeflow workspace close <workspace_id> [--group]");
-            return Ok(2);
-        }
+    let Some(raw_workspace_id) = args.first() else {
+        eprintln!("usage: vimeflow workspace close <workspace_id>");
+        return Ok(2);
     };
+    if args.len() != 1 {
+        eprintln!("usage: vimeflow workspace close <workspace_id>");
+        return Ok(2);
+    }
 
-    super::runtime::workspace_close(crate::api::schema::WorkspaceCloseParams {
-        workspace_id: super::normalize_workspace_id(raw_workspace_id),
-        close_group,
-    })
+    super::runtime::workspace_close(super::normalize_workspace_id(raw_workspace_id))
 }
 
 fn print_workspace_help() {
-    eprintln!("vimeflow workspace commands:");
-    eprintln!("  vimeflow workspace list");
-    eprintln!("  vimeflow workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]");
-    eprintln!("  vimeflow workspace get <workspace_id>");
-    eprintln!("  vimeflow workspace focus <workspace_id>");
-    eprintln!("  vimeflow workspace rename <workspace_id> <label>");
-    eprintln!("  vimeflow workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
-    eprintln!("  vimeflow workspace close <workspace_id> [--group]");
+    eprintln!("herdr workspace commands:");
+    eprintln!("  herdr workspace list");
+    eprintln!("  herdr workspace create [--cwd PATH] [--label TEXT] [--env KEY=VALUE] [--focus] [--no-focus]");
+    eprintln!("  herdr workspace get <workspace_id>");
+    eprintln!("  herdr workspace focus <workspace_id>");
+    eprintln!("  herdr workspace rename <workspace_id> <label>");
+    eprintln!("  herdr workspace report-metadata <workspace_id> --source ID [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]");
+    eprintln!("  herdr workspace close <workspace_id>");
 }

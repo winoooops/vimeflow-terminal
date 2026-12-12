@@ -1,24 +1,33 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::path::{Path, PathBuf};
 
 use tracing::warn;
+use unicode_width::UnicodeWidthStr;
 
 use super::{model::LoadedConfig, Config, CONFIG_PATH_ENV_VAR};
 
 const KNOWN_TOP_LEVEL_CONFIG_KEYS: &[&str] = &[
     "advanced",
+    "agent_watcher",
     "experimental",
     "keys",
     "onboarding",
     "remote",
-    "server",
     "session",
     "terminal",
     "theme",
+    "title_sync",
     "ui",
     "update",
     "worktrees",
 ];
 
+/// The fork's own directory, deliberately distinct from upstream herdr's.
+///
+/// Nothing is inherited from an installed herdr: vimeflow starts from a clean
+/// config. The two can run at the same time because a server exports its *own*
+/// socket path to the panes it spawns, so each side's children resolve back to
+/// the side that started them.
 pub fn app_dir_name() -> &'static str {
     if cfg!(debug_assertions) {
         "vimeflow-dev"
@@ -93,35 +102,9 @@ fn platform_state_dir() -> PathBuf {
     }
 }
 
-/// Normalize UTF-8 byte-order marks in config text.
-///
-/// TOML tolerates a single BOM at the very start of the document, but a BOM at
-/// the start of a later line makes the parser reject the whole file. A
-/// line-oriented edit can displace a leading BOM into the middle of the file,
-/// so drop line-start BOMs that the TOML parser actually rejects. A U+FEFF that
-/// is valid string data is kept, because its parse error would not point at it.
-fn normalize_utf8_bom(content: &str) -> String {
-    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
-    if !content.contains('\u{feff}') {
-        return content.to_owned();
-    }
-
-    let mut normalized = content.to_owned();
-    while let Err(error) = normalized.parse::<toml::Value>() {
-        let Some(span) = error.span() else {
-            break;
-        };
-        if normalized.get(span.clone()) != Some("\u{feff}") {
-            break;
-        }
-        normalized.replace_range(span, "");
-    }
-    normalized
-}
-
-pub(super) fn read_optional_config(path: &Path) -> std::io::Result<Option<String>> {
+fn read_optional_config(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::read_to_string(path) {
-        Ok(content) => Ok(Some(normalize_utf8_bom(&content))),
+        Ok(content) => Ok(Some(content)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err),
     }
@@ -163,6 +146,11 @@ impl Config {
                     None,
                 ));
                 diagnostics.extend(config.collect_diagnostics());
+                if let Ok(value) = content.parse::<toml::Value>() {
+                    diagnostics.extend(agent_rows_config_diagnostic(&value, &config));
+                    diagnostics.extend(compact_rail_marks_config_diagnostics(&value));
+                    diagnostics.extend(island_bell_config_diagnostic(&value));
+                }
                 LoadedConfig {
                     config,
                     diagnostics,
@@ -239,7 +227,7 @@ pub fn config_diagnostic_summary(diagnostics: &[String]) -> Option<String> {
         ""
     };
 
-    Some(format!("{target}{impact}; vimeflow config check"))
+    Some(format!("{target}{impact}; herdr config check"))
 }
 
 pub fn load_live_config() -> Result<LoadedConfig, Vec<String>> {
@@ -289,6 +277,14 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
 
     load_live_section(
         table,
+        "agent_watcher",
+        "agent watcher config",
+        &mut diagnostics,
+        &mut invalid_sections,
+        |section| config.agent_watcher = section,
+    );
+    load_live_section(
+        table,
         "theme",
         "theme config",
         &mut diagnostics,
@@ -321,19 +317,19 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
     );
     load_live_section(
         table,
-        "server",
-        "server config",
-        &mut diagnostics,
-        &mut invalid_sections,
-        |section| config.server = section,
-    );
-    load_live_section(
-        table,
         "update",
         "update config",
         &mut diagnostics,
         &mut invalid_sections,
         |section| config.update = section,
+    );
+    load_live_section(
+        table,
+        "title_sync",
+        "title sync config",
+        &mut diagnostics,
+        &mut invalid_sections,
+        |section| config.title_sync = section,
     );
     load_live_section(
         table,
@@ -376,12 +372,69 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         |section| config.remote = section,
     );
 
-    diagnostics.extend(config.theme.diagnostics());
+    if !invalid_sections.iter().any(|section| section == "ui") {
+        diagnostics.extend(agent_rows_config_diagnostic(&value, &config));
+        diagnostics.extend(compact_rail_marks_config_diagnostics(&value));
+        diagnostics.extend(island_bell_config_diagnostic(&value));
+    }
 
     Ok(LoadedConfig {
         config,
         diagnostics,
         invalid_sections,
+    })
+}
+
+fn agent_rows_config_diagnostic(value: &toml::Value, config: &Config) -> Option<String> {
+    if config.ui.sidebar.agents_view != super::AgentsViewConfig::Cards {
+        return None;
+    }
+    let agents = value.get("ui")?.get("sidebar")?.get("agents")?.as_table()?;
+    agents
+        .keys()
+        .any(|key| matches!(key.as_str(), "rows" | "rows_by_agent" | "row_gap"))
+        .then(|| {
+            "ui.sidebar.agents row settings are ignored while ui.sidebar.agents_view = \"cards\""
+                .to_string()
+        })
+}
+
+fn compact_rail_marks_config_diagnostics(value: &toml::Value) -> Vec<String> {
+    let Some(marks) = value
+        .get("ui")
+        .and_then(|ui| ui.get("sidebar"))
+        .and_then(|sidebar| sidebar.get("compact_rail_marks"))
+        .and_then(toml::Value::as_table)
+    else {
+        return Vec::new();
+    };
+
+    marks
+        .iter()
+        .filter_map(|(slug, value)| {
+            if crate::detect::parse_canonical_agent_label(slug).is_none() {
+                return Some(format!(
+                    "ui.sidebar.compact_rail_marks.{slug} has an unknown canonical agent slug; entry is ignored and the built-in mark stays in effect"
+                ));
+            }
+            let mark = value.as_str()?;
+            let width = UnicodeWidthStr::width(mark);
+            (!matches!(width, 1 | 2)).then(|| {
+                format!(
+                    "ui.sidebar.compact_rail_marks.{slug} has display width {width}, expected 1 or 2; entry is ignored and the built-in mark stays in effect"
+                )
+            })
+        })
+        .collect()
+}
+
+fn island_bell_config_diagnostic(value: &toml::Value) -> Option<String> {
+    let bell = value.get("ui")?.get("island")?.get("bell")?.as_str()?;
+    let width = UnicodeWidthStr::width(bell);
+    (!matches!(width, 1 | 2)).then(|| {
+        format!(
+            "ui.island.bell has display width {width}, expected 1 or 2; value is ignored and the built-in ! stays in effect"
+        )
     })
 }
 
@@ -788,7 +841,7 @@ mod tests {
 
         assert_eq!(
             config_diagnostic_summary(&diagnostics).as_deref(),
-            Some("config.toml; vimeflow config check")
+            Some("config.toml; herdr config check")
         );
     }
 
@@ -801,7 +854,7 @@ mod tests {
 
         assert_eq!(
             config_diagnostic_summary(&diagnostics).as_deref(),
-            Some("config.toml has unknown keys; vimeflow config check")
+            Some("config.toml has unknown keys; herdr config check")
         );
     }
 
@@ -814,7 +867,7 @@ mod tests {
 
         assert_eq!(
             config_diagnostic_summary(&diagnostics).as_deref(),
-            Some("config.toml; vimeflow config check")
+            Some("config.toml; herdr config check")
         );
     }
 
@@ -827,7 +880,7 @@ mod tests {
 
         assert_eq!(
             config_diagnostic_summary(&diagnostics).as_deref(),
-            Some("config.toml invalid; using defaults; vimeflow config check")
+            Some("config.toml invalid; using defaults; herdr config check")
         );
     }
 
@@ -836,14 +889,14 @@ mod tests {
         let startup = vec!["config read error: permission denied; using defaults".to_string()];
         assert_eq!(
             config_diagnostic_summary(&startup).as_deref(),
-            Some("config.toml unreadable; using defaults; vimeflow config check")
+            Some("config.toml unreadable; using defaults; herdr config check")
         );
 
         let reload =
             vec!["config read error: permission denied; keeping current config".to_string()];
         assert_eq!(
             config_diagnostic_summary(&reload).as_deref(),
-            Some("config.toml unreadable; keeping current config; vimeflow config check")
+            Some("config.toml unreadable; keeping current config; herdr config check")
         );
     }
 
@@ -856,7 +909,7 @@ mod tests {
 
         assert_eq!(
             config_diagnostic_summary(&diagnostics).as_deref(),
-            Some("config.toml invalid; keeping current config; vimeflow config check")
+            Some("config.toml invalid; keeping current config; herdr config check")
         );
     }
 
@@ -901,17 +954,185 @@ resume_agents_on_restore = true
     }
 
     #[test]
-    fn load_live_config_warns_about_unknown_theme_names() {
+    fn live_reload_recognizes_startup_only_native_agent_sections() {
         let loaded = load_live_config_from_str(
             r#"
-[theme]
-name = "catppucin"
+[agent_watcher]
+enabled = false
+
+[title_sync]
+enabled = false
+interval_ms = 250
 "#,
         )
         .unwrap();
 
-        assert_eq!(loaded.diagnostics.len(), 1);
-        assert!(loaded.diagnostics[0].contains("theme.name = \"catppucin\""));
+        assert!(loaded.diagnostics.is_empty());
+        assert!(loaded.invalid_sections.is_empty());
+    }
+
+    #[test]
+    fn live_reload_reports_unknown_native_agent_keys() {
+        let loaded = load_live_config_from_str(
+            r#"
+[agent_watcher]
+enabledd = false
+
+[title_sync]
+interval_mss = 250
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            loaded.diagnostics,
+            vec![
+                "unknown config key agent_watcher.enabledd; ignoring key",
+                "unknown config key title_sync.interval_mss; ignoring key",
+            ]
+        );
+        assert!(loaded.invalid_sections.is_empty());
+    }
+
+    #[test]
+    fn cards_mode_reports_raw_agent_rows_presence_only_when_present() {
+        let cases = [
+            ("[ui.sidebar]\nagents_view = \"cards\"\n", false),
+            (
+                "[ui.sidebar.agents]\nrows = [[\"state_icon\", \"workspace\"], [\"agent\"]]\n",
+                true,
+            ),
+            (
+                "[ui.sidebar.agents]\nrows = [[\"agent\"]]\nrow_gap = 2\n",
+                true,
+            ),
+            (
+                "[ui.sidebar]\nagents_view = \"legacy\"\n\n[ui.sidebar.agents]\nrows = [[\"agent\"]]\n",
+                false,
+            ),
+        ];
+
+        for (raw, expected) in cases {
+            let loaded = load_live_config_from_str(raw).expect("valid live config");
+            assert_eq!(
+                loaded
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.contains("row settings are ignored")),
+                expected,
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn startup_loader_also_reports_raw_agent_rows_presence() {
+        let _guard = crate::config::test_config_env_lock().lock().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "herdr-config-agent-rows-{}.toml",
+            std::process::id()
+        ));
+        std::fs::write(&path, "[ui.sidebar.agents]\nrow_gap = 0\n").unwrap();
+        std::env::set_var(CONFIG_PATH_ENV_VAR, &path);
+
+        let loaded = Config::load();
+
+        assert!(loaded
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.contains("row settings are ignored")));
+        std::env::remove_var(CONFIG_PATH_ENV_VAR);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn compact_rail_marks_report_invalid_entries_only() {
+        let cases = [
+            (
+                "[ui.sidebar.compact_rail_marks]\nclaude-code = \"CC\"\n",
+                Some(
+                    "ui.sidebar.compact_rail_marks.claude-code has an unknown canonical agent slug; entry is ignored and the built-in mark stays in effect",
+                ),
+            ),
+            (
+                "[ui.sidebar.compact_rail_marks]\nclaude = \"ABC\"\n",
+                Some(
+                    "ui.sidebar.compact_rail_marks.claude has display width 3, expected 1 or 2; entry is ignored and the built-in mark stays in effect",
+                ),
+            ),
+            (
+                "[ui.sidebar.compact_rail_marks]\ncodex = \"CX\"\n",
+                None,
+            ),
+        ];
+
+        for (raw, expected) in cases {
+            let loaded = load_live_config_from_str(raw).expect("valid live config");
+            assert_eq!(
+                loaded.diagnostics,
+                expected.into_iter().map(str::to_string).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn startup_loader_also_reports_invalid_compact_rail_marks() {
+        let _guard = crate::config::test_config_env_lock().lock().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "herdr-config-compact-rail-marks-{}.toml",
+            std::process::id()
+        ));
+        std::fs::write(&path, "[ui.sidebar.compact_rail_marks]\nclaude = \"ABC\"\n").unwrap();
+        std::env::set_var(CONFIG_PATH_ENV_VAR, &path);
+
+        let loaded = Config::load();
+
+        assert_eq!(
+            loaded.diagnostics,
+            vec!["ui.sidebar.compact_rail_marks.claude has display width 3, expected 1 or 2; entry is ignored and the built-in mark stays in effect"]
+        );
+        std::env::remove_var(CONFIG_PATH_ENV_VAR);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn island_bell_reports_invalid_widths_only() {
+        for (bell, expected) in [("", Some(0)), ("!", None), ("界", None), ("ABC", Some(3))] {
+            let loaded = load_live_config_from_str(&format!(
+                "[ui.island]\nbell = {}\n",
+                toml::Value::String(bell.to_string())
+            ))
+            .expect("valid live config");
+            assert_eq!(
+                loaded.diagnostics,
+                expected
+                    .map(|width| format!(
+                        "ui.island.bell has display width {width}, expected 1 or 2; value is ignored and the built-in ! stays in effect"
+                    ))
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn startup_loader_also_reports_invalid_island_bell() {
+        let _guard = crate::config::test_config_env_lock().lock().unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "herdr-config-island-bell-{}.toml",
+            std::process::id()
+        ));
+        std::fs::write(&path, "[ui.island]\nbell = \"ABC\"\n").unwrap();
+        std::env::set_var(CONFIG_PATH_ENV_VAR, &path);
+
+        let loaded = Config::load();
+
+        assert_eq!(
+            loaded.diagnostics,
+            vec!["ui.island.bell has display width 3, expected 1 or 2; value is ignored and the built-in ! stays in effect"]
+        );
+        std::env::remove_var(CONFIG_PATH_ENV_VAR);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
@@ -986,6 +1207,7 @@ claude = [["terminal_title"]]
                 "unknown config key ui.\"foo.bar\"; ignoring key",
                 "unknown config key ui.mouse_captur; ignoring key",
                 "unknown config key ui.toast.delivry; ignoring key",
+                "ui.sidebar.agents row settings are ignored while ui.sidebar.agents_view = \"cards\"",
             ]
         );
         assert!(loaded.invalid_sections.is_empty());
@@ -1005,25 +1227,6 @@ claude = [["terminal_title"]]
     }
 
     #[test]
-    fn load_live_config_accepts_legacy_agent_panel_scope_without_warning() {
-        let loaded = load_live_config_from_str(
-            r#"
-[ui]
-agent_panel_scope = "current"
-agent_panel_sort = "priority"
-"#,
-        )
-        .unwrap();
-
-        assert!(loaded.diagnostics.is_empty());
-        assert!(loaded.invalid_sections.is_empty());
-        assert_eq!(
-            loaded.config.ui.agent_panel_sort,
-            super::super::AgentPanelSortConfig::Priority
-        );
-    }
-
-    #[test]
     fn load_live_config_discards_ignored_keys_from_an_invalid_section() {
         let loaded = load_live_config_from_str(
             r#"
@@ -1038,24 +1241,6 @@ mouse_captur = true
         assert!(loaded.diagnostics[0].contains("invalid ui config"));
         assert!(!loaded.diagnostics[0].starts_with("unknown config key"));
         assert_eq!(loaded.invalid_sections, vec!["ui"]);
-    }
-
-    #[test]
-    fn startup_config_accepts_legacy_agent_panel_scope_without_warning() {
-        let _guard = crate::config::test_config_env_lock().lock().unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "herdr-config-legacy-agent-panel-scope-{}.toml",
-            std::process::id()
-        ));
-        std::fs::write(&path, "[ui]\nagent_panel_scope = \"all\"\n").unwrap();
-        std::env::set_var(CONFIG_PATH_ENV_VAR, &path);
-
-        let loaded = Config::load();
-
-        std::env::remove_var(CONFIG_PATH_ENV_VAR);
-        let _ = std::fs::remove_file(path);
-
-        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
     }
 
     #[test]
@@ -1133,69 +1318,5 @@ mouse_capture = false
         let (updated, removed) = remove_keybinding_config_sections(content);
         assert!(!removed);
         assert_eq!(updated, content);
-    }
-
-    #[test]
-    fn normalize_utf8_bom_removes_a_leading_bom() {
-        let content = "\u{feff}onboarding = false\n[terminal]\n";
-        assert_eq!(
-            normalize_utf8_bom(content),
-            "onboarding = false\n[terminal]\n"
-        );
-    }
-
-    #[test]
-    fn normalize_utf8_bom_recovers_from_a_displaced_mid_file_bom() {
-        let content = "onboarding = false\n\u{feff}[terminal]\ndefault_shell = \"pwsh.exe\"\n";
-        let normalized = normalize_utf8_bom(content);
-        assert_eq!(
-            normalized,
-            "onboarding = false\n[terminal]\ndefault_shell = \"pwsh.exe\"\n"
-        );
-        assert!(normalized.parse::<toml::Value>().is_ok());
-    }
-
-    #[test]
-    fn normalize_utf8_bom_preserves_boms_in_multiline_basic_strings() {
-        let content = "[theme]\nname = \"\"\"\nfirst\n\u{feff}second\n\"\"\"\n";
-        assert!(content.parse::<toml::Value>().is_ok());
-        assert_eq!(normalize_utf8_bom(content), content);
-    }
-
-    #[test]
-    fn normalize_utf8_bom_preserves_boms_in_multiline_literal_strings() {
-        let content = "[theme]\nname = '''\nfirst\n\u{feff}second\n'''\n";
-        assert!(content.parse::<toml::Value>().is_ok());
-        assert_eq!(normalize_utf8_bom(content), content);
-    }
-
-    #[test]
-    fn normalize_utf8_bom_preserves_string_boms_despite_other_errors() {
-        let content = "[theme]\nname = \"\"\"\nfirst\n\u{feff}second\n\"\"\"\nbroken = \n";
-        assert!(content.parse::<toml::Value>().is_err());
-        assert_eq!(normalize_utf8_bom(content), content);
-    }
-
-    #[test]
-    fn config_load_recovers_from_a_mid_file_bom() {
-        let _guard = crate::config::test_config_env_lock().lock().unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "herdr-config-mid-file-bom-{}.toml",
-            std::process::id()
-        ));
-        std::fs::write(
-            &path,
-            b"onboarding = false\n\xEF\xBB\xBF[terminal]\ndefault_shell = \"pwsh.exe\"\n",
-        )
-        .unwrap();
-        std::env::set_var(CONFIG_PATH_ENV_VAR, &path);
-
-        let loaded = Config::load();
-
-        std::env::remove_var(CONFIG_PATH_ENV_VAR);
-        let _ = std::fs::remove_file(path);
-
-        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
-        assert_eq!(loaded.config.terminal.default_shell, "pwsh.exe");
     }
 }

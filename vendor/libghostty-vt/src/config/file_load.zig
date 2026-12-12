@@ -3,19 +3,14 @@ const builtin = @import("builtin");
 const assert = @import("../quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
 const internal_os = @import("../os/main.zig");
-const global = @import("../global.zig");
 
 const log = std.log.scoped(.config);
 
 /// Default path for the XDG home configuration file. Returned value
 /// must be freed by the caller.
 pub fn defaultXdgPath(alloc: Allocator) ![]const u8 {
-    var environ_map = try global.environMap();
-    defer environ_map.deinit();
     return try internal_os.xdg.config(
-        global.io(),
         alloc,
-        &environ_map,
         .{ .subdir = "ghostty/config.ghostty" },
     );
 }
@@ -23,12 +18,8 @@ pub fn defaultXdgPath(alloc: Allocator) ![]const u8 {
 /// Ghostty <1.3.0 default path for the XDG home configuration file.
 /// Returned value must be freed by the caller.
 pub fn legacyDefaultXdgPath(alloc: Allocator) ![]const u8 {
-    var environ_map = try global.environMap();
-    defer environ_map.deinit();
     return try internal_os.xdg.config(
-        global.io(),
         alloc,
-        &environ_map,
         .{ .subdir = "ghostty/config" },
     );
 }
@@ -38,16 +29,16 @@ pub fn legacyDefaultXdgPath(alloc: Allocator) ![]const u8 {
 pub fn preferredXdgPath(alloc: Allocator) ![]const u8 {
     // If the XDG path exists, use that.
     const xdg_path = try defaultXdgPath(alloc);
-    if (open(global.io(), xdg_path)) |f| {
-        f.close(global.io());
+    if (open(xdg_path)) |f| {
+        f.close();
         return xdg_path;
     } else |_| {}
 
     // Try the legacy path
     errdefer alloc.free(xdg_path);
     const legacy_xdg_path = try legacyDefaultXdgPath(alloc);
-    if (open(global.io(), legacy_xdg_path)) |f| {
-        f.close(global.io());
+    if (open(legacy_xdg_path)) |f| {
+        f.close();
         alloc.free(xdg_path);
         return legacy_xdg_path;
     } else |_| {}
@@ -75,16 +66,16 @@ pub fn legacyDefaultAppSupportPath(alloc: Allocator) ![]const u8 {
 pub fn preferredAppSupportPath(alloc: Allocator) ![]const u8 {
     // If the app support path exists, use that.
     const app_support_path = try defaultAppSupportPath(alloc);
-    if (open(global.io(), app_support_path)) |f| {
-        f.close(global.io());
+    if (open(app_support_path)) |f| {
+        f.close();
         return app_support_path;
     } else |_| {}
 
     // Try the legacy path
     errdefer alloc.free(app_support_path);
     const legacy_app_support_path = try legacyDefaultAppSupportPath(alloc);
-    if (open(global.io(), legacy_app_support_path)) |f| {
-        f.close(global.io());
+    if (open(legacy_app_support_path)) |f| {
+        f.close();
         alloc.free(app_support_path);
         return legacy_app_support_path;
     } else |_| {}
@@ -108,19 +99,19 @@ pub fn preferredDefaultFilePath(alloc: Allocator) ![]const u8 {
             // macOS prefers the Application Support directory
             // if it exists.
             const app_support_path = try preferredAppSupportPath(alloc);
-            const app_support_file = open(global.io(), app_support_path) catch {
+            const app_support_file = open(app_support_path) catch {
                 // Try the XDG path if it exists
                 const xdg_path = try preferredXdgPath(alloc);
-                const xdg_file = open(global.io(), xdg_path) catch {
+                const xdg_file = open(xdg_path) catch {
                     // If neither file exists, use app support
                     alloc.free(xdg_path);
                     return app_support_path;
                 };
-                xdg_file.close(global.io());
+                xdg_file.close();
                 alloc.free(app_support_path);
                 return xdg_path;
             };
-            app_support_file.close(global.io());
+            app_support_file.close();
             return app_support_path;
         },
 
@@ -139,11 +130,10 @@ const OpenFileError = error{
 /// Opens the file at the given path and returns the file handle
 /// if it exists and is non-empty. This also constrains the possible
 /// errors to a smaller set that we can explicitly handle.
-pub fn open(io: std.Io, path: []const u8) OpenFileError!std.Io.File {
+pub fn open(path: []const u8) OpenFileError!std.fs.File {
     assert(std.fs.path.isAbsolute(path));
 
-    var file = std.Io.Dir.openFileAbsolute(
-        io,
+    var file = std.fs.openFileAbsolute(
         path,
         .{},
     ) catch |err| switch (err) {
@@ -156,9 +146,9 @@ pub fn open(io: std.Io, path: []const u8) OpenFileError!std.Io.File {
             return OpenFileError.FileOpenFailed;
         },
     };
-    errdefer file.close(io);
+    errdefer file.close();
 
-    const stat = file.stat(io) catch |err| {
+    const stat = file.stat() catch |err| {
         log.warn("error getting file stat path={s} err={}", .{
             path,
             err,

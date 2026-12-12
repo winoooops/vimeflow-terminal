@@ -18,16 +18,17 @@ pub fn build(b: *std.Build) !void {
             .root_source_file = b.path("src/detect.zig"),
             .target = target,
             .optimize = optimize,
-            // Our highway package is free of libc at runtime (uses no symbols)
-            // but does require libc headers at compile time.
-            .link_libc = true,
         }),
         .linkage = .static,
     });
 
-    lib.root_module.addIncludePath(b.path("src/cpp"));
+    // Our highway package is free of libc at runtime (uses no symbols)
+    // but does require libc headers at compile time.
+    lib.linkLibC();
+
+    lib.addIncludePath(b.path("src/cpp"));
     if (upstream_) |upstream| {
-        lib.root_module.addIncludePath(upstream.path(""));
+        lib.addIncludePath(upstream.path(""));
         module.addIncludePath(upstream.path(""));
     }
 
@@ -99,16 +100,9 @@ pub fn build(b: *std.Build) !void {
             "-fmath-errno",
             "-fno-exceptions",
         });
-    } else if (target.result.abi == .msvc) {
-        try flags.appendSlice(b.allocator, &.{
-            // -fno-autolink also drops UCRT's /alternatename fallback.
-            "-D_Avx2WmemEnabledWeakValue=_Avx2WmemEnabled",
-            "-fno-autolink",
-            "-fno-stack-protector",
-        });
     }
 
-    lib.root_module.addCSourceFiles(.{ .flags = flags.items, .files = &.{
+    lib.addCSourceFiles(.{ .flags = flags.items, .files = &.{
         "src/cpp/abort.cc",
         "src/cpp/per_target.cc",
         "src/cpp/targets.cpp",
@@ -133,7 +127,7 @@ pub fn build(b: *std.Build) !void {
                 .optimize = optimize,
             }),
         });
-        test_exe.root_module.linkLibrary(lib);
+        test_exe.linkLibrary(lib);
 
         var it = module.import_table.iterator();
         while (it.next()) |entry| test_exe.root_module.addImport(entry.key_ptr.*, entry.value_ptr.*);

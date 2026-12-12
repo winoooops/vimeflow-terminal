@@ -1,11 +1,9 @@
 const GhosttyLib = @This();
 
 const std = @import("std");
-const builtin = @import("builtin");
 const RunStep = std.Build.Step.Run;
 const CombineArchivesStep = @import("CombineArchivesStep.zig");
 const Config = @import("Config.zig");
-const LibsystemOverrideStep = @import("LibsystemOverrideStep.zig");
 const SharedDeps = @import("SharedDeps.zig");
 const LipoStep = @import("LipoStep.zig");
 
@@ -29,14 +27,14 @@ pub fn initStatic(
             .target = deps.config.target,
             .optimize = deps.config.optimize,
             .strip = deps.config.strip,
-            .omit_frame_pointer = deps.config.omitFramePointer(),
+            .omit_frame_pointer = deps.config.strip,
             .unwind_tables = if (deps.config.strip) .none else .sync,
-            .link_libc = true,
         }),
 
         // Fails on self-hosted x86_64 on macOS
         .use_llvm = true,
     });
+    lib.linkLibC();
 
     // These must be bundled since we're compiling into a static lib.
     // Otherwise, you get undefined symbol errors.
@@ -59,19 +57,9 @@ pub fn initStatic(
     const combined = CombineArchivesStep.create(b, deps.config.target, "ghostty-internal", lib_list.items);
     combined.step.dependOn(&lib.step);
 
-    // On Darwin, prefer libSystem's libc/libm over the bundled
-    // compiler-rt for consumers of this archive. See
-    // libsystem_override.sh for details. This is a no-op elsewhere.
-    const override = LibsystemOverrideStep.create(
-        b,
-        deps.config.target,
-        combined.output,
-        "libghostty-internal.a",
-    );
-
     return .{
-        .step = override.step orelse combined.step,
-        .output = override.output,
+        .step = combined.step,
+        .output = combined.output,
 
         // Static libraries cannot have dSYMs because they aren't linked.
         .dsym = null,
@@ -84,14 +72,6 @@ pub fn initShared(
     b: *std.Build,
     deps: *const SharedDeps,
 ) !GhosttyLib {
-    // For dynamic linking, we prefer dynamic linking and to search by
-    // mode first. Mode first will search all paths for a dynamic library
-    // before falling back to static.
-    const dynamic_link_opts: std.Build.Module.LinkSystemLibraryOptions = .{
-        .preferred_link_mode = .dynamic,
-        .search_strategy = .mode_first,
-    };
-
     const lib = b.addLibrary(.{
         .name = "ghostty",
         .linkage = .dynamic,
@@ -100,7 +80,7 @@ pub fn initShared(
             .target = deps.config.target,
             .optimize = deps.config.optimize,
             .strip = deps.config.strip,
-            .omit_frame_pointer = deps.config.omitFramePointer(),
+            .omit_frame_pointer = deps.config.strip,
             .unwind_tables = if (deps.config.strip) .none else .sync,
         }),
 
@@ -119,12 +99,12 @@ pub fn initShared(
     {
         // The CRT initialization code in msvcrt.lib calls __vcrt_initialize
         // and __acrt_initialize, which are in the static CRT libraries.
-        lib.root_module.linkSystemLibrary("libvcruntime", dynamic_link_opts);
+        lib.linkSystemLibrary("libvcruntime");
 
         // ucrt.lib is in the Windows SDK 'ucrt' dir. Detect the SDK
         // installation and add the UCRT library path.
         const arch = deps.config.target.result.cpu.arch;
-        const sdk = std.zig.WindowsSdk.find(b.allocator, b.graph.io, arch, &b.graph.environ_map) catch null;
+        const sdk = std.zig.WindowsSdk.find(b.allocator, arch) catch null;
         if (sdk) |s| {
             if (s.windows10sdk) |w10| {
                 const arch_str: []const u8 = switch (arch) {
@@ -140,11 +120,11 @@ pub fn initShared(
                 ) catch null;
 
                 if (ucrt_lib_path) |path| {
-                    lib.root_module.addLibraryPath(.{ .cwd_relative = path });
+                    lib.addLibraryPath(.{ .cwd_relative = path });
                 }
             }
         }
-        lib.root_module.linkSystemLibrary("libucrt", dynamic_link_opts);
+        lib.linkSystemLibrary("libucrt");
     }
 
     // Get our debug symbols

@@ -2,7 +2,6 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Action = @import("../cli.zig").ghostty.Action;
 const apprt = @import("../apprt.zig");
-const global = @import("../global.zig");
 
 pub const Options = struct {
     /// If set, connect to a custom instance of Ghostty.
@@ -40,7 +39,7 @@ pub const Options = struct {
 /// Available since: 1.4.0
 pub fn run(alloc: Allocator) !u8 {
     var buf: [256]u8 = undefined;
-    var stderr_writer = std.Io.File.stderr().writer(global.io(), &buf);
+    var stderr_writer = std.fs.File.stderr().writer(&buf);
     const stderr = &stderr_writer.interface;
 
     if (apprt.App.performIpc(

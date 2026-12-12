@@ -21,9 +21,7 @@ const crash_report = @import("crash_report.zig");
 const show_face = @import("show_face.zig");
 const boo = @import("boo.zig");
 const new_window = @import("new_window.zig");
-const new_tab = @import("new_tab.zig");
 const toggle_quick_terminal = @import("toggle_quick_terminal.zig");
-const global = @import("../global.zig");
 
 /// Special commands that can be invoked via CLI flags. These are all
 /// invoked by using `+<action>` as a CLI flag. The only exception is
@@ -80,9 +78,6 @@ pub const Action = enum {
     // Use IPC to tell the running Ghostty to open a new window.
     @"new-window",
 
-    // Use IPC to tell the running Ghostty to open a new tab.
-    @"new-tab",
-
     // Use IPC to tell the running Ghostty to toggle the quick terminal.
     @"toggle-quick-terminal",
 
@@ -125,10 +120,7 @@ pub const Action = enum {
 
                     if (std.mem.eql(u8, field.name, @tagName(self))) {
                         var buffer: [1024]u8 = undefined;
-                        var stdout_writer = std.Io.File.stdout().writer(
-                            global.io(),
-                            &buffer,
-                        );
+                        var stdout_writer = std.fs.File.stdout().writer(&buffer);
                         const stdout = &stdout_writer.interface;
                         const text = @field(help_strings.Action, field.name) ++ "\n";
                         stdout.writeAll(text) catch |write_err| {
@@ -169,7 +161,6 @@ pub const Action = enum {
             .@"show-face" => try show_face.run(alloc),
             .boo => try boo.run(alloc),
             .@"new-window" => try new_window.run(alloc),
-            .@"new-tab" => try new_tab.run(alloc),
             .@"toggle-quick-terminal" => try toggle_quick_terminal.run(alloc),
         };
     }
@@ -212,7 +203,6 @@ pub const Action = enum {
                 .@"show-face" => show_face.Options,
                 .boo => boo.Options,
                 .@"new-window" => new_window.Options,
-                .@"new-tab" => new_tab.Options,
                 .@"toggle-quick-terminal" => toggle_quick_terminal.Options,
             };
         }
@@ -223,7 +213,7 @@ test "parse action none" {
     const testing = std.testing;
     const alloc = testing.allocator;
 
-    var iter = try std.process.Args.IteratorGeneral(.{}).init(
+    var iter = try std.process.ArgIteratorGeneral(.{}).init(
         alloc,
         "--a=42 --b --b-f=false",
     );
@@ -237,7 +227,7 @@ test "parse action version" {
     const alloc = testing.allocator;
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--a=42 --b --b-f=false --version",
         );
@@ -247,7 +237,7 @@ test "parse action version" {
     }
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--version --a=42 --b --b-f=false",
         );
@@ -257,7 +247,7 @@ test "parse action version" {
     }
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--c=84 --d --version --a=42 --b --b-f=false",
         );
@@ -272,7 +262,7 @@ test "parse action plus" {
     const alloc = testing.allocator;
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--a=42 --b --b-f=false +version",
         );
@@ -282,7 +272,7 @@ test "parse action plus" {
     }
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "+version --a=42 --b --b-f=false",
         );
@@ -292,7 +282,7 @@ test "parse action plus" {
     }
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--c=84 --d +version --a=42 --b --b-f=false",
         );
@@ -307,7 +297,7 @@ test "parse action plus ignores -e" {
     const alloc = testing.allocator;
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "--a=42 -e +version",
         );
@@ -317,7 +307,7 @@ test "parse action plus ignores -e" {
     }
 
     {
-        var iter = try std.process.Args.IteratorGeneral(.{}).init(
+        var iter = try std.process.ArgIteratorGeneral(.{}).init(
             alloc,
             "+list-fonts --a=42 -e +version",
         );

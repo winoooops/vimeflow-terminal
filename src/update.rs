@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Self-update mechanism.
 //!
 //! Checks the hosted herdr.dev update manifest for newer versions.
@@ -8,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::env;
+#[cfg(not(windows))]
 use std::fs;
 #[cfg(not(windows))]
 use std::io;
@@ -25,10 +27,12 @@ use serde::{Deserialize, Deserializer};
 const STABLE_UPDATE_MANIFEST_URL: &str = "https://herdr.dev/latest.json";
 const PREVIEW_UPDATE_MANIFEST_URL: &str = "https://herdr.dev/preview.json";
 const HOMEBREW_FORMULA_API_URL: &str = "https://formulae.brew.sh/api/formula/herdr.json";
-const HERDR_UPDATE_COMMAND: &str = "vimeflow update";
+const HERDR_UPDATE_COMMAND: &str = "herdr update";
 const HOMEBREW_UPDATE_COMMAND: &str = "brew update && brew upgrade herdr";
 const MISE_UPDATE_COMMAND: &str = "mise upgrade herdr";
 const NIX_UPDATE_COMMAND: &str = "update through Nix";
+const FORK_UPDATE_DISABLED_MESSAGE: &str =
+    "self-update is disabled in the vimeflow tracking fork; see FORK.md";
 const MISE_INSTALLS_DIR_ENV: &str = "MISE_INSTALLS_DIR";
 const FAKE_UPDATE_VERSION_ENV: &str = "HERDR_FAKE_UPDATE_VERSION";
 const FAKE_UPDATE_NOTES_VERSION_ENV: &str = "HERDR_FAKE_UPDATE_NOTES_VERSION";
@@ -124,8 +128,6 @@ impl UpdateChannel {
 struct AssetRef {
     url: String,
     sha256: Option<String>,
-    #[cfg(windows)]
-    format: Option<String>,
 }
 
 impl<'de> Deserialize<'de> for AssetRef {
@@ -138,8 +140,6 @@ impl<'de> Deserialize<'de> for AssetRef {
             serde_json::Value::String(url) if !url.trim().is_empty() => Ok(Self {
                 url: url.trim().to_string(),
                 sha256: None,
-                #[cfg(windows)]
-                format: None,
             }),
             serde_json::Value::Object(mut object) => {
                 let url = object
@@ -149,18 +149,12 @@ impl<'de> Deserialize<'de> for AssetRef {
                 let sha256 = object
                     .remove("sha256")
                     .and_then(|value| value.as_str().map(str::to_string));
-                #[cfg(windows)]
-                let format = object
-                    .remove("format")
-                    .and_then(|value| value.as_str().map(str::to_string));
                 if url.trim().is_empty() {
                     return Err(serde::de::Error::custom("asset url must not be empty"));
                 }
                 Ok(Self {
                     url: url.trim().to_string(),
                     sha256: sha256.filter(|value| !value.trim().is_empty()),
-                    #[cfg(windows)]
-                    format: format.filter(|value| !value.trim().is_empty()),
                 })
             }
             _ => Err(serde::de::Error::custom(
@@ -170,42 +164,14 @@ impl<'de> Deserialize<'de> for AssetRef {
     }
 }
 
-#[cfg(windows)]
-impl AssetRef {
-    fn package_format(&self) -> Result<String, String> {
-        let format = self
-            .format
-            .clone()
-            .unwrap_or_else(|| {
-                if self.url.to_ascii_lowercase().ends_with(".zip") {
-                    "zip"
-                } else {
-                    "exe"
-                }
-                .into()
-            })
-            .to_ascii_lowercase();
-        match format.as_str() {
-            "zip" | "exe" => Ok(format),
-            _ => Err(format!(
-                "update manifest asset has unsupported format '{format}'"
-            )),
-        }
-    }
-}
-
 #[derive(Deserialize)]
 struct UpdateManifest {
     version: String,
-    #[cfg(not(windows))]
-    endpoint_generation: Option<u32>,
     /// Thin-client protocol spoken by this release, when advertised by the manifest.
     #[cfg(not(windows))]
     protocol: Option<u32>,
     notes: String,
     assets: BTreeMap<String, AssetRef>,
-    #[serde(default)]
-    sha256: BTreeMap<String, String>,
     announcement: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "deserialize_manifest_releases")]
     releases: BTreeMap<String, serde_json::Value>,
@@ -238,7 +204,6 @@ struct PreviewManifest {
     commit: String,
     built_at: String,
     protocol: u32,
-    endpoint_generation: Option<u32>,
     notes: String,
     assets: BTreeMap<String, AssetRef>,
     #[serde(default)]
@@ -251,7 +216,6 @@ struct PreviewBuildMetadata {
     commit: String,
     built_at: String,
     protocol: u32,
-    endpoint_generation: Option<u32>,
     assets: BTreeMap<String, AssetRef>,
 }
 
@@ -310,12 +274,8 @@ struct ReleaseInfo {
     commit: Option<String>,
     #[cfg(not(windows))]
     target_protocol: Option<u32>,
-    #[cfg(not(windows))]
-    target_endpoint_generation: Option<u32>,
     download_url: String,
     sha256: Option<String>,
-    #[cfg(windows)]
-    package_format: String,
     notes_body: String,
 }
 
@@ -337,6 +297,10 @@ fn fetch_json_manifest<T>(url: &str) -> Result<T, String>
 where
     T: serde::de::DeserializeOwned,
 {
+    if updates_disabled() {
+        return Err(FORK_UPDATE_DISABLED_MESSAGE.into());
+    }
+
     let output = crate::noninteractive_process::curl_command()
         .args([
             "-sfL",
@@ -405,13 +369,6 @@ fn release_info_from_manifest(manifest: &UpdateManifest) -> Result<Option<Releas
         .get(&asset_key)
         .ok_or_else(|| format!("no binary for {asset_key} in update manifest"))?;
     let download_url = asset.url.clone();
-    let sha256 = asset
-        .sha256
-        .clone()
-        .or_else(|| manifest.sha256.get(&asset_key).cloned())
-        .ok_or_else(|| {
-            format!("update manifest asset {asset_key} is missing a SHA-256 checksum")
-        })?;
 
     Ok(Some(ReleaseInfo {
         identity: latest.to_string(),
@@ -421,12 +378,8 @@ fn release_info_from_manifest(manifest: &UpdateManifest) -> Result<Option<Releas
         commit: None,
         #[cfg(not(windows))]
         target_protocol: manifest.protocol,
-        #[cfg(not(windows))]
-        target_endpoint_generation: manifest.endpoint_generation,
         download_url,
-        sha256: Some(sha256),
-        #[cfg(windows)]
-        package_format: asset.package_format()?,
+        sha256: asset.sha256.clone(),
         notes_body,
     }))
 }
@@ -483,7 +436,6 @@ fn release_info_from_preview_manifest(
             || archived.commit != manifest.commit
             || archived.built_at != manifest.built_at
             || archived.protocol != manifest.protocol
-            || archived.endpoint_generation != manifest.endpoint_generation
         {
             tracing::warn!(
                 build_id,
@@ -511,25 +463,13 @@ fn release_info_from_preview_manifest(
         commit: Some(manifest.commit.clone()),
         #[cfg(not(windows))]
         target_protocol: Some(manifest.protocol),
-        #[cfg(not(windows))]
-        target_endpoint_generation: manifest.endpoint_generation,
         download_url,
         sha256: asset.sha256.clone(),
-        #[cfg(windows)]
-        package_format: asset.package_format()?,
         notes_body,
     }))
 }
 
 /// Check the hosted update manifest for the latest release. Returns release info if newer.
-fn first_windows_stable_is_pending(
-    manifest: &UpdateManifest,
-    is_windows: bool,
-    installed_is_preview: bool,
-) -> bool {
-    is_windows && installed_is_preview && !manifest.assets.contains_key("windows-x86_64")
-}
-
 fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     let channel = UpdateChannel::configured();
     if channel == UpdateChannel::Preview {
@@ -537,10 +477,6 @@ fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     }
 
     let manifest = fetch_update_manifest()?;
-    if first_windows_stable_is_pending(&manifest, cfg!(windows), crate::build_info::is_preview()) {
-        tracing::info!("waiting for the first stable Windows release");
-        return Ok(None);
-    }
     let release = release_info_from_manifest(&manifest)?;
     if let Some(release) = &release {
         if let Some(metadata) = manifest.metadata_for_version(&release.version) {
@@ -698,81 +634,30 @@ fn install_downloaded_update(mut update: DownloadedUpdate) -> Result<(), String>
     Ok(())
 }
 
-pub(crate) const WINDOWS_INSTALLER: &str = include_str!("../distribution/install.ps1");
-
-#[cfg(windows)]
-struct DownloadedWindowsUpdate {
-    package_path: PathBuf,
-    installer_path: PathBuf,
-}
-
-#[cfg(windows)]
-impl Drop for DownloadedWindowsUpdate {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.package_path);
-        let _ = fs::remove_file(&self.installer_path);
-    }
-}
-
-#[cfg(windows)]
-fn download_windows_update(release: &ReleaseInfo) -> Result<DownloadedWindowsUpdate, String> {
-    let expected_sha256 = release
-        .sha256
-        .as_deref()
-        .ok_or("Windows update asset is missing a SHA-256 checksum")?;
-    let stem = format!("herdr-update-{}", std::process::id());
-    let update = DownloadedWindowsUpdate {
-        package_path: env::temp_dir().join(format!("{stem}.{}", release.package_format)),
-        installer_path: env::temp_dir().join(format!("{stem}.ps1")),
-    };
-    fs::write(&update.installer_path, WINDOWS_INSTALLER)
-        .map_err(|err| format!("failed to prepare Windows installer: {err}"))?;
-
-    let status = crate::noninteractive_process::curl_command()
-        .args(["-sfL", "--max-time", "120", "-o"])
-        .arg(&update.package_path)
-        .arg(&release.download_url)
-        .status()
-        .map_err(|err| format!("download failed: {err}"))?;
-    if !status.success() {
-        return Err("download failed".into());
-    }
-    crate::checksum::verify_sha256(&update.package_path, expected_sha256)
-        .map_err(|err| format!("downloaded update checksum verification failed: {err}"))?;
-    tracing::info!(sha256 = %expected_sha256, "downloaded update checksum verified");
-
-    Ok(update)
-}
-
 #[cfg(windows)]
 fn install_windows_update_with_installer(
-    release: &ReleaseInfo,
-    update: &DownloadedWindowsUpdate,
+    channel: UpdateChannel,
+    expected_build_id: Option<&str>,
 ) -> Result<(), String> {
-    let expected_sha256 = release
-        .sha256
-        .as_deref()
-        .ok_or("Windows update asset is missing a SHA-256 checksum")?;
     let mut command = Command::new("powershell");
     command
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&update.installer_path)
-        .args(["-Channel", release.channel.as_str(), "-LocalPackagePath"])
-        .arg(&update.package_path)
         .args([
-            "-LocalPackageFormat",
-            &release.package_format,
-            "-LocalPackageIdentity",
-            release.label(),
-            "-LocalPackageSha256",
-            expected_sha256,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "irm https://herdr.dev/install.ps1 | iex",
         ])
+        .env("HERDR_CHANNEL", channel.as_str())
         // Drop any inherited PSModulePath. When herdr is launched from
         // PowerShell 7, its Core module paths come first and Windows
         // PowerShell 5.1 (this `powershell`) fails to autoload cmdlets like
         // Get-FileHash. Removing it lets 5.1 compute its own default path.
         // See PowerShell/PowerShell#8635.
         .env_remove("PSModulePath");
+    if let Some(build_id) = expected_build_id {
+        command.env("HERDR_EXPECTED_BUILD_ID", build_id);
+    }
     let status = command
         .status()
         .map_err(|err| format!("failed to run Windows installer: {err}"))?;
@@ -835,14 +720,10 @@ fn update_requires_server_restart(
     server: &crate::api::RuntimeStatus,
     release: &ReleaseInfo,
 ) -> bool {
-    let Some(target_generation) = release.target_endpoint_generation else {
-        return true;
-    };
-    server
-        .capabilities
-        .as_ref()
-        .and_then(|capabilities| capabilities.endpoint_protocol_generation)
-        != Some(target_generation)
+    match (server.protocol, release.target_protocol) {
+        (Some(server_protocol), Some(target_protocol)) => server_protocol != target_protocol,
+        _ => true,
+    }
 }
 
 #[cfg(not(windows))]
@@ -917,7 +798,6 @@ enum RunningServerUpdateAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg(not(windows))]
 enum RunningServerUpdateOutcome {
-    CompatibleServerKept,
     RestartDeferred,
     Stopped,
     LiveHandoffComplete,
@@ -961,7 +841,7 @@ fn plan_running_server_updates(
         )
         .map_err(|err| {
             format!(
-                "failed to read status for vimeflow target {} at {}: {err}. stop it with `{}` and run `vimeflow update` again",
+                "failed to read status for herdr target {} at {}: {err}. stop it with `{}` and run `vimeflow update` again",
                 target.label,
                 target.socket_path.display(),
                 target.stop_command
@@ -970,7 +850,7 @@ fn plan_running_server_updates(
             Some(server) => server,
             None if target.must_be_running => {
                 return Err(format!(
-                        "vimeflow target {} looked running, but its status API did not respond at {}. stop it with `{}` and run `vimeflow update` again",
+                        "herdr target {} looked running, but its status API did not respond at {}. stop it with `{}` and run `vimeflow update` again",
                     target.label,
                     target.socket_path.display(),
                     target.stop_command
@@ -978,7 +858,7 @@ fn plan_running_server_updates(
             }
             None if client_protocol_server_is_running_at(&target.client_socket_path) => {
                 return Err(format!(
-                    "vimeflow target {} has a client socket, but its status API did not respond at {}. stop it with `{}` and run `vimeflow update` again",
+                    "herdr target {} has a client socket, but its status API did not respond at {}. stop it with `{}` and run `vimeflow update` again",
                     target.label,
                     target.socket_path.display(),
                     target.stop_command
@@ -996,7 +876,7 @@ fn plan_running_server_updates(
 
     if plans.is_empty() && target_client_protocol_server_is_running()? {
         return Err(format!(
-            "a vimeflow server is listening, but its status API is unavailable; try `{}`, or stop the old server process manually, then run `vimeflow update` again",
+            "a herdr server is listening, but its status API is unavailable; try `{}`, or stop the old server process manually, then run `vimeflow update` again",
             crate::session::local_stop_command()
         ));
     }
@@ -1037,7 +917,7 @@ fn running_update_targets() -> Result<Vec<RunningUpdateTarget>, String> {
             name: None,
             label: socket_path.display().to_string(),
             stop_command: format!(
-                "{}={} vimeflow server stop",
+                "{}={} herdr server stop",
                 crate::api::SOCKET_PATH_ENV_VAR,
                 socket_path.display()
             ),
@@ -1067,9 +947,9 @@ fn running_update_targets() -> Result<Vec<RunningUpdateTarget>, String> {
                 Some(&session.name)
             }),
             attach_command: Some(if session.default {
-                "vimeflow".to_string()
+                "herdr".to_string()
             } else {
-                format!("vimeflow session attach {}", session.name)
+                format!("herdr session attach {}", session.name)
             }),
             label: session.name.clone(),
             client_socket_path: crate::session::client_socket_path_for(if session.default {
@@ -1244,12 +1124,7 @@ fn prompt_to_complete_plain_update(
     decisions: &[RunningServerUpdateDecision],
     release: &ReleaseInfo,
 ) -> Result<bool, String> {
-    let plans: Vec<&RunningServerUpdatePlan> = decisions
-        .iter()
-        .filter(|decision| decision.plan.requires_server_restart)
-        .map(|decision| &decision.plan)
-        .collect();
-    if plans.is_empty() {
+    if decisions.is_empty() {
         return Ok(true);
     }
 
@@ -1257,6 +1132,8 @@ fn prompt_to_complete_plain_update(
         return Ok(false);
     }
 
+    let plans: Vec<&RunningServerUpdatePlan> =
+        decisions.iter().map(|decision| &decision.plan).collect();
     let (singular, plural) = target_group_nouns(&plans);
     let noun = if plans.len() == 1 { singular } else { plural };
     eprintln!(
@@ -1306,9 +1183,7 @@ fn mark_plain_update_stop_decisions(
     decisions
         .into_iter()
         .map(|mut decision| {
-            if decision.plan.requires_server_restart {
-                decision.action = RunningServerUpdateAction::StopOldServer;
-            }
+            decision.action = RunningServerUpdateAction::StopOldServer;
             decision
         })
         .collect()
@@ -1320,7 +1195,7 @@ fn print_running_session_update_summary(
     release: &ReleaseInfo,
     options: SelfUpdateOptions,
 ) {
-    eprintln!("running vimeflow targets:");
+    eprintln!("running herdr targets:");
     for plan in plans {
         if options.live_handoff {
             let capability = if server_supports_live_handoff(&plan.server) {
@@ -1472,13 +1347,13 @@ fn recover_failed_live_handoff_for_update(
         FailedHandoffServerState::NoServerResponding => {
             if let Some(command) = plan.attach_command() {
                 eprintln!(
-                    "no vimeflow server is responding for session {}. the binary was updated; run `{command}` to start {}.",
+                    "no herdr server is responding for session {}. the binary was updated; run `{command}` to start {}.",
                     plan.label(),
                     release.label()
                 );
             } else {
                 eprintln!(
-                    "no vimeflow server is responding at {}. the binary was updated; restart with the same socket override to use {}.",
+                    "no herdr server is responding at {}. the binary was updated; restart with the same socket override to use {}.",
                     plan.socket_path().display(),
                     release.label()
                 );
@@ -1487,7 +1362,7 @@ fn recover_failed_live_handoff_for_update(
         }
         FailedHandoffServerState::Unknown(status_error) => {
             eprintln!(
-                "vimeflow could not determine server state for {} {} after the failed handoff: {status_error}",
+                "herdr could not determine server state for {} {} after the failed handoff: {status_error}",
                 plan.target_noun(),
                 plan.label()
             );
@@ -1677,11 +1552,7 @@ fn wait_for_server_shutdown_at(socket_path: &Path, timeout: Duration) -> Result<
 
 #[cfg(not(windows))]
 fn stop_running_server_for_update(plan: &RunningServerUpdatePlan) -> Result<(), String> {
-    eprintln!(
-        "stopping vimeflow {} {}...",
-        plan.target_noun(),
-        plan.label()
-    );
+    eprintln!("stopping herdr {} {}...", plan.target_noun(), plan.label());
     stop_server_via_api_at(plan.socket_path(), SERVER_STOP_RESPONSE_TIMEOUT)?;
     wait_for_server_shutdown_at(plan.socket_path(), SERVER_HANDOFF_CONFIRM_TIMEOUT)?;
     Ok(())
@@ -1743,10 +1614,7 @@ fn apply_running_session_update_decisions(
 
     for decision in decisions {
         let outcome = match decision.action {
-            RunningServerUpdateAction::None if decision.plan.requires_server_restart => {
-                RunningServerUpdateOutcome::RestartDeferred
-            }
-            RunningServerUpdateAction::None => RunningServerUpdateOutcome::CompatibleServerKept,
+            RunningServerUpdateAction::None => RunningServerUpdateOutcome::RestartDeferred,
             RunningServerUpdateAction::StopOldServer => {
                 stop_running_server_for_update(&decision.plan)?;
                 RunningServerUpdateOutcome::Stopped
@@ -1781,27 +1649,12 @@ fn print_running_session_update_outcomes(
     release: &ReleaseInfo,
 ) {
     if outcomes.is_empty() {
-        eprintln!("run vimeflow again.");
+        eprintln!("run herdr again.");
         return;
-    }
-
-    let kept: Vec<KeptServer<'_>> = outcomes
-        .iter()
-        .filter(|outcome| outcome.outcome == RunningServerUpdateOutcome::CompatibleServerKept)
-        .map(|outcome| KeptServer {
-            label: &outcome.session_label,
-            version: version_label(outcome.server_version.as_deref()),
-            stop_command: &outcome.stop_command,
-            attach_command: outcome.attach_command.as_deref(),
-        })
-        .collect();
-    for line in kept_server_notice_lines(&kept, release.label()) {
-        eprintln!("{line}");
     }
 
     for outcome in outcomes {
         match outcome.outcome {
-            RunningServerUpdateOutcome::CompatibleServerKept => {}
             RunningServerUpdateOutcome::LiveHandoffComplete => {
                 if let Some(command) = &outcome.attach_command {
                     eprintln!(
@@ -1900,19 +1753,19 @@ pub(crate) fn update_install_command() -> &'static str {
 pub(crate) fn update_install_instruction(install_command: &str) -> String {
     match install_command {
         HERDR_UPDATE_COMMAND => {
-            "detach, run `vimeflow update`, then run Herdr again to reconnect".to_string()
+            "detach, run `vimeflow update`, then follow its restart guidance".to_string()
         }
         HOMEBREW_UPDATE_COMMAND => {
-            "detach, run `brew update && brew upgrade herdr`, then run Herdr again to reconnect"
-                .to_string()
+            "detach, run `brew update && brew upgrade herdr`, then restart this Herdr session when ready".to_string()
         }
         MISE_UPDATE_COMMAND => {
-            "detach, run `mise upgrade herdr`, then run Herdr again to reconnect".to_string()
+            "detach, run `mise upgrade herdr`, then restart this Herdr session when ready"
+                .to_string()
         }
         NIX_UPDATE_COMMAND => {
-            "detach, update through Nix, then run Herdr again to reconnect".to_string()
+            "detach, update through Nix, then restart this Herdr session when ready".to_string()
         }
-        command => format!("detach, run `{command}`, then run Herdr again to reconnect"),
+        command => format!("detach, run `{command}`, then restart this Herdr session when ready"),
     }
 }
 
@@ -1982,11 +1835,6 @@ pub(crate) fn is_package_manager_managed_exe_path(path: &Path) -> bool {
     is_homebrew_managed_exe_path_following_links(path)
         || is_mise_managed_exe_path_following_links(path)
         || is_nix_store_exe_path_following_links(path)
-}
-
-#[cfg(not(unix))]
-pub(crate) fn is_package_manager_managed_exe_path(_path: &Path) -> bool {
-    false
 }
 
 fn is_homebrew_managed_exe_path_following_links(path: &Path) -> bool {
@@ -2111,7 +1959,17 @@ fn homebrew_cellar_keg_root(path: &Path) -> Option<PathBuf> {
 
 /// Manual self-update command (`vimeflow update`).
 pub fn self_update(options: SelfUpdateOptions) -> Result<Version, String> {
+    if updates_disabled() {
+        return Err(FORK_UPDATE_DISABLED_MESSAGE.into());
+    }
+
     let channel = UpdateChannel::configured();
+    #[cfg(windows)]
+    if channel == UpdateChannel::Stable {
+        return Err(
+            "Windows builds are preview-only for now; run `vimeflow channel set preview`".into(),
+        );
+    }
 
     if is_homebrew_managed_install() {
         if channel == UpdateChannel::Preview {
@@ -2147,9 +2005,7 @@ pub fn self_update(options: SelfUpdateOptions) -> Result<Version, String> {
     }
 
     if running_inside_herdr() {
-        return Err(
-            "run `vimeflow update` outside vimeflow after detaching from the session".into(),
-        );
+        return Err("run `vimeflow update` outside herdr after detaching from the session".into());
     }
 
     eprintln!("checking {} channel for updates...", channel.as_str());
@@ -2182,18 +2038,14 @@ pub fn self_update(options: SelfUpdateOptions) -> Result<Version, String> {
         if let Some(sha256) = &release.sha256 {
             tracing::debug!(sha256 = %sha256, "selected Windows update asset has checksum");
         }
-        eprintln!("downloading {}...", release.label());
-        let downloaded_update = download_windows_update(&release)?;
-        eprintln!("downloaded {}", release.label());
-        install_windows_update_with_installer(&release, &downloaded_update)?;
+        install_windows_update_with_installer(channel, release.build_id.as_deref())?;
         let updated_exe = windows_installed_herdr_exe_path()?;
         eprintln!("installed {}", release.label());
         print_outdated_integration_notice_with_updated_binary(&updated_exe);
         eprintln!(
-            "Open a new terminal, or reconnect SSH, then start Herdr again to use the updated client. Running servers remain active; restart them later only if you need server-side changes from {}.",
+            "Restart any running Herdr sessions to use {}.",
             release.label()
         );
-        print_saved_machine_update_notice();
     }
 
     #[cfg(not(windows))]
@@ -2228,115 +2080,9 @@ pub fn self_update(options: SelfUpdateOptions) -> Result<Version, String> {
         print_outdated_integration_notice_with_updated_binary(&updated_exe);
 
         print_running_session_update_outcomes(&server_update_outcomes, &release);
-        print_saved_machine_update_notice();
     }
 
     Ok(release.version)
-}
-
-fn print_saved_machine_update_notice() {
-    let profiles = match crate::client::endpoint::EndpointCatalog::load_profiles() {
-        Ok(profiles) => profiles,
-        Err(error) => {
-            tracing::debug!(%error, "skipping saved machine update notice");
-            return;
-        }
-    };
-    for line in saved_machine_update_notice_lines(&profiles) {
-        eprintln!("{line}");
-    }
-}
-
-fn saved_machine_update_notice_lines(
-    profiles: &[crate::client::endpoint::SavedSshEndpoint],
-) -> Vec<String> {
-    let mut targets: Vec<&str> = Vec::new();
-    let mut labels: Vec<&str> = Vec::new();
-    for profile in profiles.iter().filter(|profile| profile.enabled) {
-        if !targets.contains(&profile.target.as_str()) {
-            targets.push(&profile.target);
-            labels.push(&profile.label);
-        }
-    }
-    if labels.is_empty() {
-        return Vec::new();
-    }
-    let mut lines = vec![
-        String::new(),
-        "your SSH machines run their own herdr and may be older:".to_string(),
-    ];
-    lines.extend(labels.into_iter().map(|label| format!("  {label}")));
-    lines.push(
-        "run `vimeflow update` on each one. it will tell you what to restart there.".to_string(),
-    );
-    lines
-}
-
-#[cfg(not(windows))]
-struct KeptServer<'a> {
-    label: &'a str,
-    version: &'a str,
-    stop_command: &'a str,
-    attach_command: Option<&'a str>,
-}
-
-#[cfg(not(windows))]
-impl KeptServer<'_> {
-    fn reconnect(&self) -> String {
-        match self.attach_command {
-            Some(attach) => format!("`{attach}`"),
-            None => "vimeflow with the same socket override".to_string(),
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn kept_server_notice_lines(kept: &[KeptServer<'_>], release_label: &str) -> Vec<String> {
-    match kept {
-        [] => Vec::new(),
-        [server] => vec![
-            String::new(),
-            format!(
-                "your running server is still v{}. run {} to reconnect; everything keeps working.",
-                server.version,
-                server.reconnect()
-            ),
-            format!("server fixes in v{release_label} apply only after it restarts."),
-            format!(
-                "when your agents are idle, run `{}`, then {}.",
-                server.stop_command,
-                server.reconnect()
-            ),
-            "this closes running panes and their agents.".to_string(),
-        ],
-        servers => {
-            let width = servers
-                .iter()
-                .map(|server| server.label.chars().count())
-                .max()
-                .unwrap_or(0);
-            let mut lines = vec![
-                String::new(),
-                "your running servers are still older. reconnect as usual; everything keeps working."
-                    .to_string(),
-                format!("server fixes in v{release_label} apply only after each one restarts:"),
-            ];
-            lines.extend(servers.iter().map(|server| {
-                format!(
-                    "  {:<width$}  v{}  `{}`, then {}",
-                    server.label,
-                    server.version,
-                    server.stop_command,
-                    server.reconnect()
-                )
-            }));
-            lines.push(
-                "restart one when its agents are idle. this closes its panes and their agents."
-                    .to_string(),
-            );
-            lines
-        }
-    }
 }
 
 fn print_outdated_integration_notice_with_updated_binary(updated_exe: &Path) {
@@ -2352,6 +2098,11 @@ fn print_outdated_integration_notice_with_updated_binary(updated_exe: &Path) {
 /// Background update check: only surface availability and release notes.
 /// Runs in a background thread at startup.
 pub fn auto_update(events: tokio::sync::mpsc::Sender<crate::events::AppEvent>) {
+    if updates_disabled() {
+        tracing::debug!("automatic updates are disabled in the vimeflow tracking fork");
+        return;
+    }
+
     crate::logging::update_check_started();
     if let Ok(version) = env::var(FAKE_UPDATE_VERSION_ENV) {
         let version = version.trim();
@@ -2427,6 +2178,10 @@ pub fn auto_update(events: tokio::sync::mpsc::Sender<crate::events::AppEvent>) {
         version: release.label().to_string(),
         install_command: update_install_command().to_string(),
     });
+}
+
+pub(crate) fn updates_disabled() -> bool {
+    true
 }
 
 fn auto_update_homebrew(events: tokio::sync::mpsc::Sender<crate::events::AppEvent>) {
@@ -2517,106 +2272,21 @@ mod tests {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    fn saved_machine(
-        label: &str,
-        target: &str,
-        enabled: bool,
-    ) -> crate::client::endpoint::SavedSshEndpoint {
-        let mut profile =
-            crate::client::endpoint::SavedSshEndpoint::new(label, target, "default").unwrap();
-        profile.enabled = enabled;
-        profile
-    }
-
-    #[test]
-    fn saved_machine_notice_lists_enabled_machines_once_per_target() {
-        let profiles = [
-            saved_machine("rohan", "rohan", true),
-            saved_machine("rohan/agents", "rohan", true),
-            saved_machine("off", "offbox", false),
-            saved_machine("workbox", "dev@workbox", true),
-        ];
-
-        assert_eq!(
-            saved_machine_update_notice_lines(&profiles),
-            [
-                "",
-                "your SSH machines run their own herdr and may be older:",
-                "  rohan",
-                "  workbox",
-                "run `vimeflow update` on each one. it will tell you what to restart there.",
-            ]
-        );
-    }
-
-    #[test]
-    fn saved_machine_notice_is_empty_without_enabled_machines() {
-        assert!(saved_machine_update_notice_lines(&[]).is_empty());
-        assert!(
-            saved_machine_update_notice_lines(&[saved_machine("off", "offbox", false)]).is_empty()
-        );
-    }
-
-    #[test]
-    fn kept_server_notice_names_the_session_restart_commands() {
-        let default = KeptServer {
-            label: "default",
-            version: "0.9.1",
-            stop_command: "vimeflow server stop",
-            attach_command: Some("vimeflow"),
-        };
-        assert_eq!(
-            kept_server_notice_lines(&[default], "0.10.0"),
-            [
-                "",
-                "your running server is still v0.9.1. run `vimeflow` to reconnect; everything keeps working.",
-                "server fixes in v0.10.0 apply only after it restarts.",
-                "when your agents are idle, run `vimeflow server stop`, then `vimeflow`.",
-                "this closes running panes and their agents.",
-            ]
-        );
-
-        let work = KeptServer {
-            label: "work",
-            version: "0.9.0",
-            stop_command: "vimeflow session stop work",
-            attach_command: Some("vimeflow session attach work"),
-        };
-        let default = KeptServer {
-            label: "default",
-            version: "0.9.1",
-            stop_command: "vimeflow server stop",
-            attach_command: Some("vimeflow"),
-        };
-        assert_eq!(
-            kept_server_notice_lines(&[default, work], "0.10.0"),
-            [
-                "",
-                "your running servers are still older. reconnect as usual; everything keeps working.",
-                "server fixes in v0.10.0 apply only after each one restarts:",
-                "  default  v0.9.1  `vimeflow server stop`, then `vimeflow`",
-                "  work     v0.9.0  `vimeflow session stop work`, then `vimeflow session attach work`",
-                "restart one when its agents are idle. this closes its panes and their agents.",
-            ]
-        );
-        assert!(kept_server_notice_lines(&[], "0.10.0").is_empty());
-
-        let socket_override = KeptServer {
-            label: "/tmp/herdr.sock",
-            version: "0.9.1",
-            stop_command: "vimeflow server stop",
-            attach_command: None,
-        };
-        let lines = kept_server_notice_lines(&[socket_override], "0.10.0");
-        assert_eq!(
-            lines[3],
-            "when your agents are idle, run `vimeflow server stop`, then vimeflow with the same socket override."
-        );
-    }
-
     fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
         LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    #[test]
+    fn vimeflow_fork_never_fetches_upstream_update_manifests() {
+        assert_eq!(
+            fetch_update_manifest().err().unwrap(),
+            FORK_UPDATE_DISABLED_MESSAGE
+        );
+        assert_eq!(
+            self_update(SelfUpdateOptions::default()).unwrap_err(),
+            FORK_UPDATE_DISABLED_MESSAGE
+        );
     }
 
     fn unique_test_socket_path(name: &str) -> std::path::PathBuf {
@@ -2680,9 +2350,6 @@ mod tests {
             build_id: None,
             commit: None,
             target_protocol,
-            target_endpoint_generation: Some(
-                crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-            ),
             download_url: "https://example.com/herdr".to_string(),
             sha256: None,
             notes_body: "### Changed\n- One".to_string(),
@@ -2962,15 +2629,15 @@ mod tests {
     fn update_install_instruction_distinguishes_install_from_restart() {
         assert_eq!(
             update_install_instruction(HERDR_UPDATE_COMMAND),
-            "detach, run `vimeflow update`, then run Herdr again to reconnect"
+            "detach, run `vimeflow update`, then follow its restart guidance"
         );
         assert_eq!(
             update_install_instruction(HOMEBREW_UPDATE_COMMAND),
-            "detach, run `brew update && brew upgrade herdr`, then run Herdr again to reconnect"
+            "detach, run `brew update && brew upgrade herdr`, then restart this Herdr session when ready"
         );
         assert_eq!(
             update_install_instruction(MISE_UPDATE_COMMAND),
-            "detach, run `mise upgrade herdr`, then run Herdr again to reconnect"
+            "detach, run `mise upgrade herdr`, then restart this Herdr session when ready"
         );
     }
 
@@ -3046,63 +2713,41 @@ mod tests {
     }
 
     #[test]
-    fn update_requires_server_restart_only_without_the_endpoint_baseline() {
-        let release = fake_release("0.5.6", Some(4));
-        let compatible = crate::api::RuntimeStatus {
+    fn update_requires_server_restart_when_target_protocol_differs_or_unknown() {
+        let server = crate::api::RuntimeStatus {
             version: Some("0.5.5".to_string()),
             protocol: Some(2),
-            capabilities: Some(crate::api::schema::ServerCapabilities {
-                live_handoff: true,
-                detached_server_daemon: true,
-                endpoint_protocol_generation: Some(
-                    crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-                ),
-                surface_interest: true,
-                health_check: true,
-                ssh_agent_registration: false,
-            }),
-        };
-        let missing_baseline = crate::api::RuntimeStatus {
             capabilities: None,
-            ..compatible.clone()
         };
-        let incompatible_generation = crate::api::RuntimeStatus {
-            capabilities: Some(crate::api::schema::ServerCapabilities {
-                endpoint_protocol_generation: Some(
-                    crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION + 1,
-                ),
-                ..compatible.capabilities.clone().unwrap()
-            }),
-            ..compatible.clone()
+        let compatible_release = ReleaseInfo {
+            version: Version::parse("0.5.6").unwrap(),
+            identity: "0.5.6".to_string(),
+            channel: UpdateChannel::Stable,
+            build_id: None,
+            commit: None,
+            target_protocol: Some(2),
+            download_url: "https://example.com/herdr".to_string(),
+            sha256: None,
+            notes_body: "### Changed\n- One".to_string(),
         };
-
-        assert!(!update_requires_server_restart(&compatible, &release));
-        assert!(update_requires_server_restart(&missing_baseline, &release));
-        assert!(update_requires_server_restart(
-            &incompatible_generation,
-            &release
-        ));
-
+        let incompatible_release = ReleaseInfo {
+            target_protocol: Some(4),
+            ..compatible_release.clone()
+        };
         let unknown_release = ReleaseInfo {
-            target_endpoint_generation: None,
-            ..release.clone()
+            target_protocol: None,
+            ..compatible_release.clone()
         };
-        assert!(update_requires_server_restart(
-            &compatible,
-            &unknown_release
-        ));
-        assert!(update_requires_server_restart(
-            &missing_baseline,
-            &unknown_release
-        ));
 
-        let future_release = ReleaseInfo {
-            target_endpoint_generation: Some(
-                crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION + 1,
-            ),
-            ..release
-        };
-        assert!(update_requires_server_restart(&compatible, &future_release));
+        assert!(!update_requires_server_restart(
+            &server,
+            &compatible_release
+        ));
+        assert!(update_requires_server_restart(
+            &server,
+            &incompatible_release
+        ));
+        assert!(update_requires_server_restart(&server, &unknown_release));
     }
 
     #[test]
@@ -3116,8 +2761,8 @@ mod tests {
             target: RunningUpdateTarget {
                 name: Some("work".to_string()),
                 label: "work".to_string(),
-                stop_command: "vimeflow session stop work".to_string(),
-                attach_command: Some("vimeflow session attach work".to_string()),
+                stop_command: "herdr session stop work".to_string(),
+                attach_command: Some("herdr session attach work".to_string()),
                 socket_path: crate::session::api_socket_path_for(Some("work")),
                 client_socket_path: crate::session::client_socket_path_for(Some("work")),
                 must_be_running: true,
@@ -3129,12 +2774,6 @@ mod tests {
                 capabilities: Some(crate::api::schema::ServerCapabilities {
                     live_handoff: true,
                     detached_server_daemon: true,
-                    endpoint_protocol_generation: Some(
-                        crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-                    ),
-                    surface_interest: true,
-                    health_check: true,
-                    ssh_agent_registration: false,
                 }),
             },
         };
@@ -3248,8 +2887,9 @@ mod tests {
         let work_client_socket = crate::session::client_socket_path_for(Some("work"));
         fs::create_dir_all(work_client_socket.parent().unwrap()).unwrap();
         let work_client_listener = UnixListener::bind(&work_client_socket).unwrap();
+        let release = fake_release("9.8.7", Some(77));
 
-        let err = plan_running_server_updates(&fake_release("9.8.7", Some(77))).unwrap_err();
+        let err = plan_running_server_updates(&release).unwrap_err();
 
         drop(work_client_listener);
         let _ = fs::remove_dir_all(config_home);
@@ -3328,9 +2968,6 @@ mod tests {
             build_id: None,
             commit: None,
             target_protocol: Some(3),
-            target_endpoint_generation: Some(
-                crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-            ),
             download_url: "https://example.com/herdr".to_string(),
             sha256: None,
             notes_body: "### Changed\n- One".to_string(),
@@ -3339,8 +2976,8 @@ mod tests {
             target: RunningUpdateTarget {
                 name: Some("work".to_string()),
                 label: "work".to_string(),
-                stop_command: "vimeflow session stop work".to_string(),
-                attach_command: Some("vimeflow session attach work".to_string()),
+                stop_command: "herdr session stop work".to_string(),
+                attach_command: Some("herdr session attach work".to_string()),
                 socket_path: crate::session::api_socket_path_for(Some("work")),
                 client_socket_path: crate::session::client_socket_path_for(Some("work")),
                 must_be_running: true,
@@ -3362,53 +2999,6 @@ mod tests {
         assert!(!complete);
         std::env::remove_var(crate::session::SESSION_ENV_VAR);
         crate::session::clear_explicit_session_for_test();
-    }
-
-    #[test]
-    fn noninteractive_plain_update_completes_with_compatible_server() {
-        assert!(
-            !io::stdin().is_terminal(),
-            "this test relies on noninteractive test stdin"
-        );
-        let release = fake_release("9.8.7", Some(77));
-        let plan = RunningServerUpdatePlan {
-            target: RunningUpdateTarget {
-                name: Some("work".to_string()),
-                label: "work".to_string(),
-                stop_command: "vimeflow session stop work".to_string(),
-                attach_command: Some("vimeflow session attach work".to_string()),
-                socket_path: crate::session::api_socket_path_for(Some("work")),
-                client_socket_path: crate::session::client_socket_path_for(Some("work")),
-                must_be_running: true,
-            },
-            requires_server_restart: false,
-            server: crate::api::RuntimeStatus {
-                version: Some("9.8.6".to_string()),
-                protocol: Some(76),
-                capabilities: Some(crate::api::schema::ServerCapabilities {
-                    live_handoff: true,
-                    detached_server_daemon: true,
-                    endpoint_protocol_generation: Some(
-                        crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-                    ),
-                    surface_interest: true,
-                    health_check: true,
-                    ssh_agent_registration: false,
-                }),
-            },
-        };
-        let decisions = confirm_running_server_update_action(
-            vec![plan],
-            &release,
-            SelfUpdateOptions {
-                live_handoff: false,
-            },
-        )
-        .unwrap();
-
-        assert!(prompt_to_complete_plain_update(&decisions, &release).unwrap());
-        let decisions = mark_plain_update_stop_decisions(decisions);
-        assert_eq!(decisions[0].action, RunningServerUpdateAction::None);
     }
 
     #[test]
@@ -3513,9 +3103,6 @@ mod tests {
             build_id: None,
             commit: None,
             target_protocol: Some(77),
-            target_endpoint_generation: Some(
-                crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
-            ),
             download_url: "https://example.com/herdr".to_string(),
             sha256: None,
             notes_body: "### Changed\n- One".to_string(),
@@ -3626,7 +3213,6 @@ mod tests {
         let json = "{\n\
             \"version\": \"0.2.0\",\n\
             \"protocol\": 4,\n\
-            \"endpoint_generation\": 1,\n\
             \"notes\": \"### Changed\\n- One\",\n\
             \"announcement\": {\n\
                 \"id\": \"keymap-v2\",\n\
@@ -3641,7 +3227,6 @@ mod tests {
         let manifest: UpdateManifest = serde_json::from_str(json).unwrap();
         assert_eq!(manifest.version, "0.2.0");
         assert_eq!(manifest.protocol, Some(4));
-        assert_eq!(manifest.endpoint_generation, Some(1));
         assert_eq!(manifest.assets.len(), 2);
         assert_eq!(
             manifest
@@ -3775,26 +3360,6 @@ mod tests {
     }
 
     #[test]
-    fn stable_update_requires_asset_checksum() {
-        let (os, arch) = platform_target();
-        let asset_key = format!("{os}-{arch}");
-        let json = format!(
-            r####"{{
-                "version": "99.99.99",
-                "notes": "### Changed\n- One",
-                "assets": {{
-                    "{asset_key}": "https://example.com/herdr"
-                }}
-            }}"####
-        );
-        let manifest: UpdateManifest = serde_json::from_str(&json).unwrap();
-
-        assert!(release_info_from_manifest(&manifest)
-            .unwrap_err()
-            .contains("missing a SHA-256 checksum"));
-    }
-
-    #[test]
     fn invalid_manifest_announcement_does_not_block_release_info() {
         let (os, arch) = platform_target();
         let asset_key = format!("{os}-{arch}");
@@ -3809,10 +3374,7 @@ mod tests {
                     "body": "### Heads up\n- Defaults changed"
                 }},
                 "assets": {{
-                    "{asset_key}": {{
-                        "url": "https://example.com/herdr",
-                        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                    }}
+                    "{asset_key}": "https://example.com/herdr"
                 }}
             }}"####
         );
@@ -3891,59 +3453,20 @@ mod tests {
     }
 
     #[test]
-    fn preview_windows_build_waits_for_first_stable_asset() {
-        let without_windows: UpdateManifest = serde_json::from_str(
-            r#"{"version":"9.9.9","notes":"notes","assets":{},"announcement":null}"#,
-        )
-        .unwrap();
-        assert!(first_windows_stable_is_pending(
-            &without_windows,
-            true,
-            true
-        ));
-        assert!(!first_windows_stable_is_pending(
-            &without_windows,
-            true,
-            false
-        ));
-        assert!(!first_windows_stable_is_pending(
-            &without_windows,
-            false,
-            true
-        ));
-
-        let with_windows: UpdateManifest = serde_json::from_str(
-            r#"{"version":"9.9.9","notes":"notes","assets":{"windows-x86_64":"https://example.com/herdr-windows-x86_64.zip"},"announcement":null}"#,
-        )
-        .unwrap();
-        assert!(!first_windows_stable_is_pending(&with_windows, true, true));
-    }
-
-    #[test]
-    fn checked_in_distribution_manifest_matches_update_schema() {
-        #[derive(Deserialize)]
-        struct LegacyUpdateManifest {
-            assets: BTreeMap<String, String>,
-        }
-
-        let json = include_str!("../distribution/latest.json");
-        let legacy: LegacyUpdateManifest = serde_json::from_str(json)
-            .expect("distribution/latest.json should keep legacy string asset URLs");
-        assert!(legacy.assets.len() >= 4);
-
-        let manifest: UpdateManifest = serde_json::from_str(json)
-            .expect("distribution/latest.json should match updater schema");
+    fn checked_in_website_manifest_matches_update_schema() {
+        let manifest: UpdateManifest = serde_json::from_str(include_str!("../website/latest.json"))
+            .expect("website/latest.json should match updater schema");
 
         assert!(!manifest
             .metadata_for_version(&Version::parse(&manifest.version).unwrap())
             .expect("metadata")
             .notes_body()
             .is_empty());
-        // distribution/latest.json describes the latest released binaries, not the
+        // website/latest.json describes the latest released binaries, not the
         // current unreleased checkout. Its protocol is updated by the release
         // flow together with the release assets.
         assert!(manifest.protocol.is_some());
-        assert!(manifest.assets.len() >= 4);
+        assert_eq!(manifest.assets.len(), 4);
         assert!(manifest.releases.contains_key(&manifest.version));
 
         for target in [
@@ -3952,16 +3475,11 @@ mod tests {
             "macos-x86_64",
             "macos-aarch64",
         ] {
-            let asset = manifest
+            let url = &manifest
                 .assets
                 .get(target)
-                .unwrap_or_else(|| panic!("missing asset URL for {target}"));
-            let url = &asset.url;
-            assert_eq!(
-                manifest.sha256.get(target).map(String::len),
-                Some(64),
-                "missing SHA-256 checksum for {target}"
-            );
+                .unwrap_or_else(|| panic!("missing asset URL for {target}"))
+                .url;
             assert!(
                 url.contains(&format!("/releases/download/v{}/", manifest.version)),
                 "unexpected release URL for {target}: {url}"
@@ -3969,15 +3487,6 @@ mod tests {
             assert!(
                 url.ends_with(&format!("herdr-{target}")),
                 "unexpected asset name for {target}: {url}"
-            );
-        }
-
-        if let Some(windows) = manifest.assets.get("windows-x86_64") {
-            assert!(windows.url.ends_with("/herdr-windows-x86_64.zip"));
-            assert_eq!(
-                manifest.sha256.get("windows-x86_64").map(String::len),
-                Some(64),
-                "missing SHA-256 checksum for windows-x86_64"
             );
         }
 
@@ -3992,13 +3501,10 @@ mod tests {
                 "macos-x86_64",
                 "macos-aarch64",
             ] {
-                let asset = assets
+                let url = assets
                     .get(target)
-                    .cloned()
+                    .and_then(serde_json::Value::as_str)
                     .unwrap_or_else(|| panic!("missing asset URL for {version} {target}"));
-                let asset: AssetRef = serde_json::from_value(asset)
-                    .unwrap_or_else(|_| panic!("invalid asset for {version} {target}"));
-                let url = &asset.url;
                 assert!(
                     url.contains(&format!("/releases/download/v{version}/")),
                     "unexpected release URL for {version} {target}: {url}"
@@ -4007,19 +3513,6 @@ mod tests {
                     url.ends_with(&format!("herdr-{target}")),
                     "unexpected asset name for {version} {target}: {url}"
                 );
-            }
-            if let Some(windows) = assets.get("windows-x86_64") {
-                let windows: AssetRef = serde_json::from_value(windows.clone())
-                    .unwrap_or_else(|_| panic!("invalid Windows asset for release {version}"));
-                assert!(windows.url.ends_with("/herdr-windows-x86_64.zip"));
-                let checksums = release
-                    .get("sha256")
-                    .and_then(serde_json::Value::as_object)
-                    .unwrap_or_else(|| panic!("missing checksums for release {version}"));
-                assert!(checksums
-                    .get("windows-x86_64")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|value| value.len() == 64));
             }
         }
     }

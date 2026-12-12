@@ -30,20 +30,19 @@ active: *Screen,
 /// All screens that are initialized.
 all: std.EnumMap(Key, *Screen),
 
-/// Monotonic generation counter for each screen key. This changes whenever
-/// screen storage is removed or replaced so external handles can distinguish a
-/// newly initialized screen from stale references into destroyed storage.
+/// Monotonic generation counter for each screen key. This changes whenever a
+/// screen is removed so external handles can distinguish a newly initialized
+/// screen from stale references into destroyed screen storage.
 generations: std.EnumMap(Key, usize),
 
 pub fn init(
-    io: std.Io,
     alloc: Allocator,
     opts: Screen.Options,
 ) Allocator.Error!ScreenSet {
     // We need to initialize our initial primary screen
     const screen = try alloc.create(Screen);
     errdefer alloc.destroy(screen);
-    screen.* = try .init(io, alloc, opts);
+    screen.* = try .init(alloc, opts);
     return .{
         .active_key = .primary,
         .active = screen,
@@ -74,7 +73,6 @@ pub fn generation(self: *const ScreenSet, key: Key) usize {
 /// Get the screen for the given key, initializing it if necessary.
 pub fn getInit(
     self: *ScreenSet,
-    io: std.Io,
     alloc: Allocator,
     key: Key,
     opts: Screen.Options,
@@ -82,7 +80,7 @@ pub fn getInit(
     if (self.get(key)) |screen| return screen;
     const screen = try alloc.create(Screen);
     errdefer alloc.destroy(screen);
-    screen.* = try .init(io, alloc, opts);
+    screen.* = try .init(alloc, opts);
     self.all.put(key, screen);
     return screen;
 }
@@ -110,15 +108,14 @@ pub fn switchTo(self: *ScreenSet, key: Key) void {
 
 test ScreenSet {
     const alloc = testing.allocator;
-    const io = testing.io;
-    var set: ScreenSet = try .init(io, alloc, .default);
+    var set: ScreenSet = try .init(alloc, .default);
     defer set.deinit(alloc);
     try testing.expectEqual(.primary, set.active_key);
     try testing.expectEqual(@as(usize, 0), set.generation(.primary));
     try testing.expectEqual(@as(usize, 0), set.generation(.alternate));
 
     // Initialize a secondary screen
-    _ = try set.getInit(io, alloc, .alternate, .default);
+    _ = try set.getInit(alloc, .alternate, .default);
     try testing.expectEqual(@as(usize, 0), set.generation(.alternate));
 
     set.switchTo(.alternate);
@@ -127,8 +124,7 @@ test ScreenSet {
 
 test "ScreenSet generations" {
     const alloc = testing.allocator;
-    const io = testing.io;
-    var set: ScreenSet = try .init(io, alloc, .default);
+    var set: ScreenSet = try .init(alloc, .default);
     defer set.deinit(alloc);
 
     try testing.expectEqual(@as(usize, 0), set.generation(.primary));
@@ -139,7 +135,7 @@ test "ScreenSet generations" {
     try testing.expectEqual(@as(usize, 0), set.generation(.alternate));
 
     // Initializing a screen doesn't change the generation.
-    _ = try set.getInit(io, alloc, .alternate, .default);
+    _ = try set.getInit(alloc, .alternate, .default);
     try testing.expectEqual(@as(usize, 0), set.generation(.alternate));
 
     const alternate_generation = set.generation(.alternate);
@@ -148,7 +144,7 @@ test "ScreenSet generations" {
 
     // Reinitializing keeps the generation from the last removal, so stale
     // handles can distinguish the new screen from the destroyed screen.
-    _ = try set.getInit(io, alloc, .alternate, .default);
+    _ = try set.getInit(alloc, .alternate, .default);
     try testing.expectEqual(alternate_generation +% 1, set.generation(.alternate));
     try testing.expectEqual(@as(usize, 0), set.generation(.primary));
 }

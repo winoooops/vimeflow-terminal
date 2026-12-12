@@ -1,9 +1,13 @@
-//! Auto-detect launch behavior for the `herdr` command.
+// Modified from herdr by the vimeflow project — see FORK.md
+//! Auto-detect launch behavior for the `vimeflow` command.
 //!
-//! When the user runs `herdr` with no subcommand:
+//! When the user runs `vimeflow` with no subcommand:
 //! 1. Check if a server is already listening on the client socket
 //! 2. If no server → spawn one as a background daemon → wait for socket readiness (up to 15s)
-//! 3. Attach as a client to the server
+//! 3. Attach as a thin client to the server
+//!
+//! The `--no-session` flag bypasses server/client entirely and runs monolithically
+//! (escape hatch for users who want the traditional single-process behavior).
 
 use std::io;
 use std::path::Path;
@@ -26,7 +30,7 @@ const SOCKET_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Private daemon-start hint used to seed a fresh headless server from the
-/// directory where the user ran `herdr`.
+/// directory where the user ran `vimeflow`.
 pub(crate) const STARTUP_CWD_ENV_VAR: &str = "HERDR_STARTUP_CWD";
 
 // ---------------------------------------------------------------------------
@@ -41,39 +45,29 @@ pub(crate) const STARTUP_CWD_ENV_VAR: &str = "HERDR_STARTUP_CWD";
 /// server) are detected because connect returns `ConnectionRefused`
 /// when nobody is listening.
 #[allow(dead_code)] // Public API for external use and testing
-pub fn is_server_listening() -> io::Result<bool> {
+pub fn is_server_listening() -> bool {
     is_server_listening_at(&client_socket_path())
 }
 
 /// Checks whether a herdr server is listening at a specific socket path.
-fn is_server_listening_at(socket_path: &Path) -> io::Result<bool> {
+fn is_server_listening_at(socket_path: &Path) -> bool {
     #[cfg(windows)]
     {
-        match crate::platform::probe_local_server(socket_path) {
-            Ok(()) => Ok(true),
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                ) =>
-            {
-                Ok(false)
-            }
-            Err(err) => Err(err),
-        }
+        let _ = socket_path;
+        read_server_status().ok().flatten().is_some()
     }
 
     #[cfg(not(windows))]
     {
         if !socket_path.exists() {
-            return Ok(false);
+            return false;
         }
 
-        Ok(match crate::ipc::connect_local_stream(socket_path) {
+        match crate::ipc::connect_local_stream(socket_path) {
             Ok(_) => {
                 // Server is listening. Close the test connection immediately.
                 // The server's handshake handler will time out on this connection
-                // since we don't send a handshake, which is fine.
+                // since we don't send Hello, which is fine.
                 true
             }
             Err(err)
@@ -94,7 +88,7 @@ fn is_server_listening_at(socket_path: &Path) -> io::Result<bool> {
                 tracing::warn!(err = %err, "unexpected error checking server socket");
                 false
             }
-        })
+        }
     }
 }
 
@@ -124,13 +118,15 @@ fn client_protocol_accepts_hello(socket_path: &Path) -> io::Result<bool> {
         Err(err) => return Err(err),
     };
 
-    let hello = crate::protocol::ClientMessage::TerminalHello {
+    let hello = crate::protocol::ClientMessage::Hello {
         version: crate::protocol::PROTOCOL_VERSION,
         cols: 80,
         rows: 24,
         cell_width_px: 0,
         cell_height_px: 0,
-        pixel_mouse: false,
+        requested_encoding: crate::protocol::RenderEncoding::SemanticFrame,
+        keybindings: crate::protocol::ClientKeybindings::Server,
+        launch_mode: crate::protocol::ClientLaunchMode::App,
     };
 
     match crate::protocol::write_message(&mut stream, &hello) {
@@ -152,7 +148,7 @@ fn client_protocol_accepts_hello(socket_path: &Path) -> io::Result<bool> {
     }
 }
 
-fn validate_running_server_compatibility(saved_federation: bool) -> io::Result<()> {
+fn validate_running_server_compatibility() -> io::Result<()> {
     let Some(status) = read_server_status()? else {
         return Err(io::Error::other(format!(
             "a herdr server is listening, but its status API is unavailable.\n\n{}\nIf that fails, stop the old server process manually.",
@@ -160,29 +156,19 @@ fn validate_running_server_compatibility(saved_federation: bool) -> io::Result<(
         )));
     };
 
-    let capabilities = status.capabilities.as_ref();
-    let endpoint_generation =
-        capabilities.and_then(|capabilities| capabilities.endpoint_protocol_generation);
-    let surface_interest = capabilities.is_some_and(|capabilities| capabilities.surface_interest);
-    if endpoint_generation == Some(crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION)
-        && (!saved_federation || surface_interest)
-    {
+    if status.protocol == Some(crate::protocol::PROTOCOL_VERSION) {
         return Ok(());
     }
 
-    let requirement = if saved_federation && !surface_interest {
-        "saved SSH machines require surface lifecycle support"
-    } else {
-        "the stable endpoint generation is incompatible"
-    };
     Err(io::Error::other(format!(
-        "This session needs one final server update before Herdr can attach ({requirement}).\n\nserver: v{} endpoint generation {}\nclient: v{} endpoint generation {}\n\n{}",
+        "Herdr was updated, but this session is still running the old server.\n\nserver: v{} protocol {}\nclient: v{} protocol {}\n\n{}",
         status.version.as_deref().unwrap_or("unknown"),
-        endpoint_generation
+        status
+            .protocol
             .map(|value| value.to_string())
-            .unwrap_or_else(|| "unavailable".to_string()),
+            .unwrap_or_else(|| "unknown".to_string()),
         crate::build_info::version(),
-        crate::protocol::endpoint::ENDPOINT_PROTOCOL_GENERATION,
+        crate::protocol::PROTOCOL_VERSION,
         crate::session::active_restart_after_update_guidance()
     )))
 }
@@ -270,7 +256,7 @@ pub fn wait_for_server_socket(socket_path: &Path, timeout: Duration) -> io::Resu
         }
 
         #[cfg(not(windows))]
-        if is_server_listening_at(socket_path)? {
+        if is_server_listening_at(socket_path) {
             info!(path = %socket_path.display(), "server socket ready");
             return Ok(());
         }
@@ -280,7 +266,7 @@ pub fn wait_for_server_socket(socket_path: &Path, timeout: Duration) -> io::Resu
     Err(io::Error::new(
         io::ErrorKind::TimedOut,
         format!(
-            "server did not become ready within {}s (socket: {}). The background server may still be starting; try `herdr` again, or check {}",
+            "server did not become ready within {}s (socket: {}). The background server may still be starting; try `vimeflow` again, or check {}",
             timeout.as_secs(),
             socket_path.display(),
             crate::session::data_dir().join("herdr-server.log").display()
@@ -295,44 +281,25 @@ pub fn wait_for_server_socket(socket_path: &Path, timeout: Duration) -> io::Resu
 /// Performs auto-detect launch: check for server, spawn if needed, then
 /// attach as a thin client.
 ///
-/// This is the entry point called from `main.rs` when the user runs `herdr`
-/// without a subcommand.
+/// This is the entry point called from `main.rs` when the user runs `vimeflow`
+/// without `--no-session` and without a subcommand.
 ///
 /// Flow:
 /// 1. Check if a server is listening on the client socket
 /// 2. If no server → spawn server daemon → wait for socket readiness
 /// 3. Run the thin client (which connects to the server)
-pub fn auto_detect_launch(saved_federation: bool) -> io::Result<()> {
-    // The client requires terminal geometry before it can attach. Reject an
-    // unusable terminal before socket lookup creates directories or starts a daemon.
-    crate::platform::terminal_grid_size().map_err(|err| {
-        io::Error::new(
-            err.kind(),
-            format!("cannot attach without a usable terminal: {err}; run inside a terminal"),
-        )
-    })?;
+pub fn auto_detect_launch() -> io::Result<()> {
     let socket_path = client_socket_path();
     info!(path = %socket_path.display(), "auto-detect launch starting");
 
-    let startup = is_server_listening().and_then(|listening| {
-        if listening {
-            info!("server already running, attaching as client");
-            if saved_federation {
-                Ok(())
-            } else {
-                validate_running_server_compatibility(false)
-            }
-        } else {
-            info!("no server running, spawning server daemon");
-            spawn_server_daemon()
-                .and_then(|_| wait_for_server_socket(&socket_path, SERVER_READY_TIMEOUT))
-        }
-    });
-    if let Err(error) = startup {
-        if !saved_federation {
-            return Err(error);
-        }
-        tracing::warn!(%error, "Local startup failed; keeping saved machines available");
+    if is_server_listening_at(&socket_path) {
+        validate_running_server_compatibility()?;
+        info!("server already running, attaching as client");
+    } else {
+        info!("no server running, spawning server daemon");
+        spawn_server_daemon()?;
+        wait_for_server_socket(&socket_path, SERVER_READY_TIMEOUT)?;
+        info!("server ready, attaching as client");
     }
 
     // Now attach as a thin client.
@@ -342,71 +309,6 @@ pub fn auto_detect_launch(saved_federation: bool) -> io::Result<()> {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
-
-#[cfg(all(test, windows))]
-mod windows_tests {
-    use super::*;
-    use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions};
-    use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
-    use interprocess::os::windows::security_descriptor::SecurityDescriptor;
-
-    #[test]
-    fn reachability_distinguishes_denied_silent_busy_and_absent_pipes() {
-        let path =
-            std::env::temp_dir().join(format!("herdr-startup-probe-{}.sock", std::process::id()));
-        let name = path.to_string_lossy();
-        let denied = ListenerOptions::new()
-            .name(name.to_ns_name::<GenericNamespaced>().unwrap())
-            .security_descriptor(
-                SecurityDescriptor::deserialize(
-                    &widestring::U16CString::from_str("D:P(A;;GA;;;SY)").unwrap(),
-                )
-                .unwrap(),
-            )
-            .create_sync()
-            .unwrap();
-        assert_eq!(
-            is_server_listening_at(&path).unwrap_err().kind(),
-            io::ErrorKind::PermissionDenied
-        );
-        drop(denied);
-        // A real listener that never answers the status API is still present:
-        // automatic startup must not replace it just because it is unresponsive.
-        let silent = crate::ipc::bind_local_listener(&path).unwrap();
-        assert!(is_server_listening_at(&path).unwrap());
-        drop(silent);
-        let busy = crate::ipc::bind_local_listener(&path).unwrap();
-        let occupied = crate::ipc::connect_local_stream(&path).unwrap();
-        let start_probe = || {
-            let probe_path = path.clone();
-            let (result_tx, result_rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = result_tx.send(is_server_listening_at(&probe_path));
-            });
-            result_rx
-        };
-        assert_eq!(
-            start_probe()
-                .recv_timeout(Duration::from_secs(5))
-                .expect("an occupied pipe must not block startup")
-                .unwrap_err()
-                .kind(),
-            io::ErrorKind::TimedOut
-        );
-        let retry = start_probe();
-        assert!(matches!(
-            retry.recv_timeout(Duration::from_millis(50)),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-        ));
-        let accepted = busy.accept().unwrap();
-        assert!(retry.recv_timeout(Duration::from_secs(5)).unwrap().unwrap());
-        drop(accepted);
-        drop(occupied);
-        drop(busy);
-        assert!(!is_server_listening_at(&path).unwrap());
-        std::fs::remove_file(path).unwrap();
-    }
-}
 
 #[cfg(all(test, unix))]
 mod tests {
@@ -433,7 +335,7 @@ mod tests {
     fn is_server_listening_returns_false_for_nonexistent_path() {
         let dir = unique_test_dir("nonexistent");
         let path = dir.join("s.sock");
-        assert!(!is_server_listening_at(&path).unwrap());
+        assert!(!is_server_listening_at(&path));
     }
 
     #[test]
@@ -501,7 +403,7 @@ test "$sid" = "$$"
         let path = dir.join("s.sock");
 
         let _listener = UnixListener::bind(&path).unwrap();
-        assert!(is_server_listening_at(&path).unwrap());
+        assert!(is_server_listening_at(&path));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -518,7 +420,7 @@ test "$sid" = "$$"
         }
 
         // The socket file exists but nobody is listening.
-        assert!(!is_server_listening_at(&path).unwrap());
+        assert!(!is_server_listening_at(&path));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -532,7 +434,7 @@ test "$sid" = "$$"
         drop(UnixListener::bind(&path).unwrap());
 
         // Socket is stale — should return false.
-        assert!(!is_server_listening_at(&path).unwrap());
+        assert!(!is_server_listening_at(&path));
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -623,7 +525,7 @@ test "$sid" = "$$"
         let path = dir.join("api.sock");
         std::env::set_var(crate::api::SOCKET_PATH_ENV_VAR, &path);
 
-        let err = validate_running_server_compatibility(false).unwrap_err();
+        let err = validate_running_server_compatibility().unwrap_err();
 
         assert!(
             err.to_string().contains("status API is unavailable"),
@@ -659,7 +561,7 @@ test "$sid" = "$$"
             stream.flush().unwrap();
         });
 
-        let err = validate_running_server_compatibility(false).unwrap_err();
+        let err = validate_running_server_compatibility().unwrap_err();
         let message = err.to_string();
 
         let _ = handle.join();

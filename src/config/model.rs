@@ -1,12 +1,16 @@
-use std::{collections::BTreeSet, num::NonZeroU64, num::NonZeroUsize};
+// Modified from herdr by the vimeflow project — see FORK.md
+use std::{
+    collections::BTreeSet,
+    num::{NonZeroU64, NonZeroUsize},
+};
 
 use crossterm::event::KeyModifiers;
 use serde::{de, Deserialize, Deserializer, Serialize};
 
 use super::{
     ActionKeybinds, BindingConfig, CommandKeybindConfig, IndexedKeybind, Keybinds, SidebarConfig,
-    SoundConfig, TabBarRightEntryConfig, ThemeConfig, DEFAULT_MOBILE_WIDTH_THRESHOLD,
-    DEFAULT_MOUSE_SCROLL_LINES, DEFAULT_SCROLLBACK_LIMIT_BYTES,
+    SoundConfig, ThemeConfig, DEFAULT_MOBILE_WIDTH_THRESHOLD, DEFAULT_MOUSE_SCROLL_LINES,
+    DEFAULT_SCROLLBACK_LIMIT_BYTES,
 };
 
 pub const MAX_TOAST_DELAY_SECONDS: u64 = 3600;
@@ -47,11 +51,7 @@ impl Default for UpdateConfig {
 }
 
 fn default_update_channel() -> UpdateChannelConfig {
-    default_update_channel_for_build(cfg!(windows), crate::build_info::is_preview())
-}
-
-fn default_update_channel_for_build(is_windows: bool, is_preview: bool) -> UpdateChannelConfig {
-    if is_windows && is_preview {
+    if cfg!(windows) {
         UpdateChannelConfig::Preview
     } else {
         UpdateChannelConfig::Stable
@@ -73,10 +73,11 @@ pub enum ToastDelivery {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum ToastHerdrPosition {
+    #[default]
+    Island,
     TopLeft,
     TopRight,
     BottomLeft,
-    #[default]
     BottomRight,
 }
 
@@ -101,26 +102,11 @@ pub enum AgentPanelSortConfig {
     Priority,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum LegacyAgentPanelScopeConfig {
-    Current,
-    All,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum StatusIndicatorStyle {
-    #[default]
-    Dots,
-    Symbols,
-}
-
-impl StatusIndicatorStyle {
+impl AgentPanelSortConfig {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Dots => "dots",
-            Self::Symbols => "symbols",
+            Self::Spaces => "spaces",
+            Self::Priority => "priority",
         }
     }
 }
@@ -203,7 +189,7 @@ pub struct ToastConfig {
     pub clipboard: ClipboardToastConfig,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
 #[serde(default)]
 pub struct HerdrToastConfig {
     pub position: ToastHerdrPosition,
@@ -258,8 +244,6 @@ pub struct TerminalConfig {
     pub shell_mode: ShellModeConfig,
     /// CWD policy for new interactive panes, tabs, and workspaces.
     pub new_cwd: NewTerminalCwdConfig,
-    /// Render Kitty graphics in compatible outer terminals. Default: true.
-    pub kitty_graphics: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -268,15 +252,12 @@ pub struct SessionConfig {
     /// Resume supported AI-agent panes into their native conversation sessions
     /// when restoring a Herdr session. Default: true.
     pub resume_agents_on_restore: bool,
-    /// Milliseconds between automatic agent restores. Zero disables spacing.
-    pub startup_per_agent_delay_ms: u32,
 }
 
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
             resume_agents_on_restore: true,
-            startup_per_agent_delay_ms: 100,
         }
     }
 }
@@ -317,7 +298,6 @@ pub struct Config {
     pub terminal: TerminalConfig,
     pub session: SessionConfig,
     pub title_sync: TitleSyncConfig,
-    pub server: ServerConfig,
     pub update: UpdateConfig,
     pub keys: KeysConfig,
     pub ui: UiConfig,
@@ -364,9 +344,8 @@ pub struct LoadedConfig {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct KeysConfig {
-    /// Prefix key(s) to enter prefix mode (e.g. "ctrl+b", "f12", "esc", or an
-    /// array to accept several).
-    pub prefix: BindingConfig,
+    /// Prefix key to enter prefix mode (e.g. "ctrl+b", "f12", "esc").
+    pub prefix: String,
     /// Open keybinding help. Default: "prefix+?"
     pub help: BindingConfig,
     /// Open settings. Default: "prefix+s"
@@ -399,12 +378,16 @@ pub struct KeysConfig {
     pub navigate_pane_up: BindingConfig,
     /// Focus the pane to the right in navigate mode. Default: "l". Right arrow is always an alias.
     pub navigate_pane_right: BindingConfig,
-    /// Detach the current client from its Herdr server. Default: "prefix+q".
+    /// Detach from server/client mode, or exit --no-session mode. Default: "prefix+q".
     pub detach: BindingConfig,
     /// Reload config.toml in the running app/server. Default: "prefix+shift+r".
     pub reload_config: BindingConfig,
     /// Focus the currently visible notification target. Default: "prefix+o".
     pub open_notification_target: BindingConfig,
+    /// Toggle the island notification panel. Default: "prefix+i".
+    pub island_panel_toggle: BindingConfig,
+    /// Move keyboard focus into the agents sidebar. Default: "prefix+a".
+    pub focus_agents: BindingConfig,
     /// Select the previous workspace. Unset by default.
     pub previous_workspace: BindingConfig,
     /// Select the next workspace. Unset by default.
@@ -425,10 +408,6 @@ pub struct KeysConfig {
     pub previous_tab: BindingConfig,
     /// Select the next tab. Default: "prefix+n".
     pub next_tab: BindingConfig,
-    /// Move the active tab one position toward the front. Unset by default.
-    pub move_tab_previous: BindingConfig,
-    /// Move the active tab one position toward the back. Unset by default.
-    pub move_tab_next: BindingConfig,
     /// Switch to tab 1-9. Default: "prefix+1..9".
     pub switch_tab: BindingConfig,
     /// Switch to workspace 1-9 from prefix mode. Unset by default.
@@ -439,7 +418,6 @@ pub struct KeysConfig {
     pub rename_pane: BindingConfig,
     /// Open the focused pane scrollback in $EDITOR. Default: "prefix+e".
     pub edit_scrollback: BindingConfig,
-    pub clear_pane: BindingConfig,
     /// Enter keyboard copy mode for the focused pane. Default: "prefix+[".
     pub copy_mode: BindingConfig,
     /// Focus the pane to the left. Default: "prefix+h".
@@ -475,14 +453,6 @@ pub struct KeysConfig {
     pub zoom: BindingConfig,
     /// Enter resize mode. Default: "prefix+r"
     pub resize_mode: BindingConfig,
-    /// Resize the focused pane toward the left. Unset by default.
-    pub resize_pane_left: BindingConfig,
-    /// Resize the focused pane downward. Unset by default.
-    pub resize_pane_down: BindingConfig,
-    /// Resize the focused pane upward. Unset by default.
-    pub resize_pane_up: BindingConfig,
-    /// Resize the focused pane toward the right. Unset by default.
-    pub resize_pane_right: BindingConfig,
     /// Toggle sidebar collapse. Default: "prefix+b"
     pub toggle_sidebar: BindingConfig,
     /// Optional indexed shortcuts expanded over number keys 1-9.
@@ -498,12 +468,7 @@ pub struct KeysConfig {
 #[serde(default)]
 pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
-    prefix: Option<BindingConfig>,
-    /// Additional prefix keys published for cross-version compatibility.
-    /// Older clients parse `prefix` as a single string and ignore this field;
-    /// new clients merge it into the effective prefix list.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    extra_prefixes: Option<BindingConfig>,
+    prefix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     help: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -543,6 +508,10 @@ pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
     open_notification_target: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    island_panel_toggle: Option<BindingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    focus_agents: Option<BindingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     previous_workspace: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_workspace: Option<BindingConfig>,
@@ -563,10 +532,6 @@ pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
     next_tab: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    move_tab_previous: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    move_tab_next: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     switch_tab: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     switch_workspace: Option<BindingConfig>,
@@ -576,7 +541,6 @@ pub(crate) struct KeysConfigOverlay {
     rename_pane: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit_scrollback: Option<BindingConfig>,
-    clear_pane: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     copy_mode: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -612,30 +576,11 @@ pub(crate) struct KeysConfigOverlay {
     #[serde(skip_serializing_if = "Option::is_none")]
     resize_mode: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    resize_pane_left: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resize_pane_down: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resize_pane_up: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resize_pane_right: Option<BindingConfig>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     toggle_sidebar: Option<BindingConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     indexed: Option<IndexedKeysConfig>,
     #[serde(skip_serializing)]
     command: Option<Vec<CommandKeybindConfig>>,
-}
-
-impl KeysConfigOverlay {
-    pub(crate) fn set_prefixes(&mut self, prefixes: &[super::keybinds::KeyCombo]) {
-        let mut labels = prefixes
-            .iter()
-            .map(|combo| super::keybinds::format_key_combo(*combo));
-        self.prefix = Some(BindingConfig::One(labels.next().unwrap_or_default()));
-        let extra: Vec<String> = labels.collect();
-        self.extra_prefixes = (!extra.is_empty()).then_some(BindingConfig::Many(extra));
-    }
 }
 
 impl<'de> Deserialize<'de> for KeysConfig {
@@ -646,25 +591,6 @@ impl<'de> Deserialize<'de> for KeysConfig {
         let input = KeysConfigOverlay::deserialize(deserializer)?;
         let mut keys = KeysConfig::default();
 
-        let prefix_was_supplied = input.prefix.is_some() || input.extra_prefixes.is_some();
-        let mut prefix_values = Vec::new();
-        if let Some(prefix) = input.prefix {
-            prefix_values.extend(prefix.into_values());
-        }
-        if let Some(extra) = input.extra_prefixes {
-            prefix_values.extend(extra.into_values());
-        }
-        if prefix_was_supplied {
-            // An explicitly empty list stays empty so prefix validation rejects
-            // it and a reload keeps the current keybindings.
-            keys.prefix = match prefix_values.len() {
-                0 => BindingConfig::Many(Vec::new()),
-                1 => BindingConfig::One(prefix_values.remove(0)),
-                _ => BindingConfig::Many(prefix_values),
-            };
-            keys.user_fields.insert("prefix");
-        }
-
         macro_rules! apply_field {
             ($field:ident) => {
                 if let Some(value) = input.$field {
@@ -674,6 +600,7 @@ impl<'de> Deserialize<'de> for KeysConfig {
             };
         }
 
+        apply_field!(prefix);
         apply_field!(help);
         apply_field!(settings);
         apply_field!(new_workspace);
@@ -693,6 +620,8 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(detach);
         apply_field!(reload_config);
         apply_field!(open_notification_target);
+        apply_field!(island_panel_toggle);
+        apply_field!(focus_agents);
         apply_field!(previous_workspace);
         apply_field!(next_workspace);
         apply_field!(previous_agent);
@@ -703,14 +632,11 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(rename_tab);
         apply_field!(previous_tab);
         apply_field!(next_tab);
-        apply_field!(move_tab_previous);
-        apply_field!(move_tab_next);
         apply_field!(switch_tab);
         apply_field!(switch_workspace);
         apply_field!(close_tab);
         apply_field!(rename_pane);
         apply_field!(edit_scrollback);
-        apply_field!(clear_pane);
         apply_field!(copy_mode);
         apply_field!(focus_pane_left);
         apply_field!(focus_pane_down);
@@ -728,10 +654,6 @@ impl<'de> Deserialize<'de> for KeysConfig {
         apply_field!(close_pane);
         apply_field!(zoom);
         apply_field!(resize_mode);
-        apply_field!(resize_pane_left);
-        apply_field!(resize_pane_down);
-        apply_field!(resize_pane_up);
-        apply_field!(resize_pane_right);
         apply_field!(toggle_sidebar);
         apply_field!(indexed);
         apply_field!(command);
@@ -798,6 +720,8 @@ impl KeysConfig {
         copy_effective_action_field!(detach, keybinds.detach);
         copy_effective_action_field!(reload_config, keybinds.reload_config);
         copy_effective_action_field!(open_notification_target, keybinds.open_notification_target);
+        copy_effective_action_field!(island_panel_toggle, keybinds.island_panel_toggle);
+        copy_effective_action_field!(focus_agents, keybinds.focus_agents);
         copy_effective_action_field!(previous_workspace, keybinds.previous_workspace);
         copy_effective_action_field!(next_workspace, keybinds.next_workspace);
         copy_effective_action_field!(previous_agent, keybinds.previous_agent);
@@ -808,14 +732,11 @@ impl KeysConfig {
         copy_effective_action_field!(rename_tab, keybinds.rename_tab);
         copy_effective_action_field!(previous_tab, keybinds.previous_tab);
         copy_effective_action_field!(next_tab, keybinds.next_tab);
-        copy_effective_action_field!(move_tab_previous, keybinds.move_tab_previous);
-        copy_effective_action_field!(move_tab_next, keybinds.move_tab_next);
         copy_effective_indexed_field!(switch_tab, keybinds.switch_tab);
         copy_effective_indexed_field!(switch_workspace, keybinds.switch_workspace);
         copy_effective_action_field!(close_tab, keybinds.close_tab);
         copy_effective_action_field!(rename_pane, keybinds.rename_pane);
         copy_effective_action_field!(edit_scrollback, keybinds.edit_scrollback);
-        copy_effective_action_field!(clear_pane, keybinds.clear_pane);
         copy_effective_action_field!(copy_mode, keybinds.copy_mode);
         copy_effective_action_field!(focus_pane_left, keybinds.focus_pane_left);
         copy_effective_action_field!(focus_pane_down, keybinds.focus_pane_down);
@@ -833,10 +754,6 @@ impl KeysConfig {
         copy_effective_action_field!(close_pane, keybinds.close_pane);
         copy_effective_action_field!(zoom, keybinds.zoom);
         copy_effective_action_field!(resize_mode, keybinds.resize_mode);
-        copy_effective_action_field!(resize_pane_left, keybinds.resize_pane_left);
-        copy_effective_action_field!(resize_pane_down, keybinds.resize_pane_down);
-        copy_effective_action_field!(resize_pane_up, keybinds.resize_pane_up);
-        copy_effective_action_field!(resize_pane_right, keybinds.resize_pane_right);
         copy_effective_action_field!(toggle_sidebar, keybinds.toggle_sidebar);
         copy_user_field!(indexed);
 
@@ -910,58 +827,90 @@ pub enum TabBarPositionConfig {
     Bottom,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PaneBordersConfig {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TabBarStyleConfig {
     #[default]
-    Auto,
-    Always,
+    Island,
+    Classic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandPositionConfig {
+    #[default]
+    Center,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandDisplayConfig {
+    #[default]
+    Dots,
+    Numbers,
+    Labels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandCapsConfig {
+    #[default]
+    Round,
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandMotionConfig {
+    #[default]
+    Smooth,
+    Steps,
     Off,
 }
 
-impl PaneBordersConfig {
-    pub fn draws_borders(self) -> bool {
-        !matches!(self, Self::Off)
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandArrivalsConfig {
+    #[default]
+    Toast,
+    Silent,
+}
 
-    pub fn shows_borders(self, multi_pane: bool) -> bool {
-        self.draws_borders() && (multi_pane || matches!(self, Self::Always))
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct IslandConfig {
+    pub position: IslandPositionConfig,
+    pub display: IslandDisplayConfig,
+    pub caps: IslandCapsConfig,
+    pub motion: IslandMotionConfig,
+    #[serde(default = "default_true")]
+    pub active_title: bool,
+    pub arrivals: IslandArrivalsConfig,
+    #[serde(default = "default_island_bell")]
+    pub bell: String,
+}
+
+impl Default for IslandConfig {
+    fn default() -> Self {
+        Self {
+            position: IslandPositionConfig::default(),
+            display: IslandDisplayConfig::default(),
+            caps: IslandCapsConfig::default(),
+            motion: IslandMotionConfig::default(),
+            active_title: default_true(),
+            arrivals: IslandArrivalsConfig::default(),
+            bell: default_island_bell(),
+        }
     }
 }
 
-impl<'de> Deserialize<'de> for PaneBordersConfig {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        struct PaneBordersVisitor;
+fn default_true() -> bool {
+    true
+}
 
-        impl<'de> de::Visitor<'de> for PaneBordersVisitor {
-            type Value = PaneBordersConfig;
-
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-                formatter.write_str("\"auto\", \"always\", \"off\", or a legacy boolean")
-            }
-
-            fn visit_bool<E: de::Error>(self, value: bool) -> Result<Self::Value, E> {
-                Ok(if value {
-                    PaneBordersConfig::Auto
-                } else {
-                    PaneBordersConfig::Off
-                })
-            }
-
-            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                match value {
-                    "auto" => Ok(PaneBordersConfig::Auto),
-                    "always" => Ok(PaneBordersConfig::Always),
-                    "off" => Ok(PaneBordersConfig::Off),
-                    other => Err(E::invalid_value(de::Unexpected::Str(other), &self)),
-                }
-            }
-        }
-
-        deserializer.deserialize_any(PaneBordersVisitor)
-    }
+fn default_island_bell() -> String {
+    "🔔".to_string()
 }
 
 #[derive(Debug, Deserialize)]
@@ -996,14 +945,8 @@ pub struct UiConfig {
     pub prompt_new_tab_name: bool,
     /// Ask for a workspace name before interactive creation. Default: false.
     pub prompt_new_workspace_name: bool,
-    /// Draw borders around split panes. auto draws them only for split panes,
-    /// always also frames a lone pane (only while pane_outer_borders is
-    /// enabled, since every edge of a lone pane is an outer edge), off
-    /// disables them. Legacy booleans map true to auto and false to off.
-    /// Default: auto.
-    pub pane_borders: PaneBordersConfig,
-    /// Draw borders along the outside edge of the pane area. Default: true.
-    pub pane_outer_borders: bool,
+    /// Draw borders around split panes. Default: true.
+    pub pane_borders: bool,
     /// Draw interactive scrollbars beside terminal panes. Default: true.
     pub pane_scrollbars: bool,
     /// Keep split panes visually separated instead of sharing divider borders. Default: true.
@@ -1014,20 +957,12 @@ pub struct UiConfig {
     pub hide_tab_bar_when_single_tab: bool,
     /// Desktop tab row placement. Default: top.
     pub tab_bar_position: TabBarPositionConfig,
-    /// Ordered entries shown at the right edge of the desktop tab row. Empty by default.
-    pub tab_bar_right: Vec<TabBarRightEntryConfig>,
-    /// Text inserted between visible right-side tab bar entries. Default: one space.
-    pub tab_bar_right_separator: String,
-    /// Format for the outer terminal window title. Empty leaves the title alone.
-    /// Default: "{hostname}: {workspace}".
-    pub window_title: String,
+    /// Desktop tab row presentation. Default: island.
+    pub tab_bar_style: TabBarStyleConfig,
+    /// Tab island presentation settings.
+    pub island: IslandConfig,
     /// Agent sidebar ordering. Saved values are "spaces" or "priority". Default: "spaces".
     pub agent_panel_sort: AgentPanelSortConfig,
-    /// Retired setting that Herdr wrote before the workspace filter was removed.
-    #[serde(rename = "agent_panel_scope")]
-    _legacy_agent_panel_scope: Option<LegacyAgentPanelScopeConfig>,
-    /// Agent status indicator style. Saved values are "dots" or "symbols". Default: "dots".
-    pub status_indicators: StatusIndicatorStyle,
     /// Expanded sidebar row composition.
     pub sidebar: SidebarConfig,
     /// Accent color for highlights, borders, and navigation UI.
@@ -1068,18 +1003,6 @@ impl ImeCursorShape {
 
 #[derive(Debug, Deserialize)]
 #[serde(default)]
-pub struct ServerConfig {
-    /// Windows: allow ordinary same-account clients to control an elevated server. Default: false.
-    #[cfg(windows)]
-    pub allow_unelevated_clients: bool,
-    /// Virtual terminal width used when no client is attached. Default: 120.
-    pub headless_cols: u16,
-    /// Virtual terminal height used when no client is attached. Default: 40.
-    pub headless_rows: u16,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(default)]
 pub struct AdvancedConfig {
     /// Maximum scrollback buffer size in bytes retained per pane terminal. Default: 10000000.
     #[serde(alias = "scrollback_lines")]
@@ -1089,7 +1012,7 @@ pub struct AdvancedConfig {
 #[derive(Debug, Deserialize)]
 #[serde(default)]
 pub struct RemoteConfig {
-    /// Add keepalive fallbacks and private connection reuse for `vimeflow --remote`.
+    /// Add keepalive fallbacks and private connection reuse for `herdr --remote`.
     /// Set false to run plain ssh unchanged. Default: true.
     pub manage_ssh_config: bool,
 }
@@ -1107,8 +1030,8 @@ impl Default for RemoteConfig {
 pub struct ExperimentalConfig {
     /// Allow launching herdr inside an existing herdr pane. Default: false.
     pub allow_nested: bool,
-    /// Deprecated compatibility key for `terminal.kitty_graphics`.
-    pub kitty_graphics: Option<bool>,
+    /// Experimental local Kitty graphics rendering for attached clients. Default: false.
+    pub kitty_graphics: bool,
     /// Persist pane screen history to session-history.json. Default: false.
     pub pane_history: bool,
     /// Expose the focused pane's cursor anchor to the outer terminal even when
@@ -1129,7 +1052,7 @@ pub struct ExperimentalConfig {
     /// if the list contains no valid names, the reveal does not apply.
     /// Accepted names: pi, claude, codex, gemini, cursor, devin, cline,
     /// opencode, copilot, kimi, kiro, droid, amp, grok, hermes, kilo,
-    /// qodercli, qoder, qwen, qwen-code, letta, letta-code, maki.
+    /// qodercli, qoder, maki.
     /// Default: empty.
     pub cjk_ime_agents: Vec<String>,
     /// Cursor shape rendered for the IME anchor when
@@ -1150,7 +1073,7 @@ pub struct ExperimentalConfig {
 impl Default for KeysConfig {
     fn default() -> Self {
         Self {
-            prefix: BindingConfig::one("ctrl+b"),
+            prefix: "ctrl+b".into(),
             help: BindingConfig::one("prefix+?"),
             settings: BindingConfig::one("prefix+s"),
             new_workspace: BindingConfig::one("prefix+shift+n"),
@@ -1170,6 +1093,8 @@ impl Default for KeysConfig {
             detach: BindingConfig::one("prefix+q"),
             reload_config: BindingConfig::one("prefix+shift+r"),
             open_notification_target: BindingConfig::one("prefix+o"),
+            island_panel_toggle: BindingConfig::one("prefix+i"),
+            focus_agents: BindingConfig::one("prefix+a"),
             previous_workspace: BindingConfig::empty(),
             next_workspace: BindingConfig::empty(),
             previous_agent: BindingConfig::empty(),
@@ -1180,14 +1105,11 @@ impl Default for KeysConfig {
             rename_tab: BindingConfig::one("prefix+shift+t"),
             previous_tab: BindingConfig::one("prefix+p"),
             next_tab: BindingConfig::one("prefix+n"),
-            move_tab_previous: BindingConfig::empty(),
-            move_tab_next: BindingConfig::empty(),
             switch_tab: BindingConfig::one("prefix+1..9"),
             switch_workspace: BindingConfig::empty(),
             close_tab: BindingConfig::one("prefix+shift+x"),
             rename_pane: BindingConfig::one("prefix+shift+p"),
             edit_scrollback: BindingConfig::one("prefix+e"),
-            clear_pane: BindingConfig::default(),
             copy_mode: BindingConfig::one("prefix+["),
             focus_pane_left: BindingConfig::one("prefix+h"),
             focus_pane_down: BindingConfig::one("prefix+j"),
@@ -1205,10 +1127,6 @@ impl Default for KeysConfig {
             close_pane: BindingConfig::one("prefix+x"),
             zoom: BindingConfig::one("prefix+z"),
             resize_mode: BindingConfig::one("prefix+r"),
-            resize_pane_left: BindingConfig::empty(),
-            resize_pane_down: BindingConfig::empty(),
-            resize_pane_up: BindingConfig::empty(),
-            resize_pane_right: BindingConfig::empty(),
             toggle_sidebar: BindingConfig::one("prefix+b"),
             indexed: IndexedKeysConfig::default(),
             command: Vec::new(),
@@ -1243,19 +1161,15 @@ impl Default for UiConfig {
             confirm_close: true,
             prompt_new_tab_name: true,
             prompt_new_workspace_name: false,
-            pane_borders: PaneBordersConfig::Auto,
-            pane_outer_borders: true,
+            pane_borders: true,
             pane_scrollbars: true,
             pane_gaps: true,
             show_agent_labels_on_pane_borders: false,
             hide_tab_bar_when_single_tab: false,
             tab_bar_position: TabBarPositionConfig::Top,
-            tab_bar_right: Vec::new(),
-            tab_bar_right_separator: " ".into(),
-            window_title: super::window_title::default_window_title(),
+            tab_bar_style: TabBarStyleConfig::Island,
+            island: IslandConfig::default(),
             agent_panel_sort: AgentPanelSortConfig::Spaces,
-            _legacy_agent_panel_scope: None,
-            status_indicators: StatusIndicatorStyle::Dots,
             sidebar: SidebarConfig::default(),
             accent: "cyan".into(),
             toast: ToastConfig::default(),
@@ -1283,14 +1197,6 @@ impl Default for ToastConfig {
             delay_seconds: 1,
             herdr: HerdrToastConfig::default(),
             clipboard: ClipboardToastConfig::default(),
-        }
-    }
-}
-
-impl Default for HerdrToastConfig {
-    fn default() -> Self {
-        Self {
-            position: ToastHerdrPosition::BottomRight,
         }
     }
 }
@@ -1341,17 +1247,6 @@ impl<'de> Deserialize<'de> for ToastConfig {
     }
 }
 
-impl Default for ServerConfig {
-    fn default() -> Self {
-        Self {
-            #[cfg(windows)]
-            allow_unelevated_clients: false,
-            headless_cols: crate::config::DEFAULT_HEADLESS_COLS,
-            headless_rows: crate::config::DEFAULT_HEADLESS_ROWS,
-        }
-    }
-}
-
 impl Default for AdvancedConfig {
     fn default() -> Self {
         Self {
@@ -1385,32 +1280,48 @@ manifest_check = false
     }
 
     #[test]
-    fn update_channel_default_follows_windows_build_identity() {
-        assert_eq!(
-            default_update_channel_for_build(true, true),
-            UpdateChannelConfig::Preview
-        );
-        assert_eq!(
-            default_update_channel_for_build(true, false),
-            UpdateChannelConfig::Stable
-        );
-        assert_eq!(
-            default_update_channel_for_build(false, true),
-            UpdateChannelConfig::Stable
-        );
+    fn native_agent_feature_config_defaults_and_parses() {
+        let defaults = Config::default();
+        assert!(defaults.agent_watcher.enabled);
+        assert!(defaults.title_sync.enabled);
+        assert_eq!(defaults.title_sync.interval_ms.get(), 1_000);
+
+        let config: Config = toml::from_str(
+            r#"
+[agent_watcher]
+enabled = false
+
+[title_sync]
+enabled = false
+interval_ms = 250
+"#,
+        )
+        .unwrap();
+        assert!(!config.agent_watcher.enabled);
+        assert!(!config.title_sync.enabled);
+        assert_eq!(config.title_sync.interval_ms.get(), 250);
     }
 
     #[test]
-    fn missing_update_channel_uses_build_default() {
+    fn title_sync_interval_must_be_positive() {
+        assert!(toml::from_str::<Config>("[title_sync]\ninterval_ms = 0").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_update_config_defaults_to_preview() {
         let empty: Config = toml::from_str("").unwrap();
         let without_update_channel: Config =
             toml::from_str("[update]\nversion_check = false").unwrap();
 
-        assert_eq!(Config::default().update.channel, default_update_channel());
-        assert_eq!(empty.update.channel, default_update_channel());
+        assert_eq!(
+            Config::default().update.channel,
+            UpdateChannelConfig::Preview
+        );
+        assert_eq!(empty.update.channel, UpdateChannelConfig::Preview);
         assert_eq!(
             without_update_channel.update.channel,
-            default_update_channel()
+            UpdateChannelConfig::Preview
         );
     }
 
@@ -1464,16 +1375,13 @@ new_cwd = "~/Projects"
     fn resume_agents_on_restore_defaults_on_and_parses() {
         let default_config = Config::default();
         assert!(default_config.session.resume_agents_on_restore);
-        assert_eq!(default_config.session.startup_per_agent_delay_ms, 100);
 
         let toml = r#"
 [session]
 resume_agents_on_restore = false
-startup_per_agent_delay_ms = 0
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(!config.session.resume_agents_on_restore);
-        assert_eq!(config.session.startup_per_agent_delay_ms, 0);
     }
 
     #[test]
@@ -1506,52 +1414,9 @@ agent_panel_scope = "current"
     }
 
     #[test]
-    fn status_indicator_style_defaults_to_dots_and_parses_symbols() {
-        assert_eq!(
-            Config::default().ui.status_indicators,
-            StatusIndicatorStyle::Dots
-        );
-
-        let config: Config = toml::from_str(
-            r#"
-[ui]
-status_indicators = "symbols"
-"#,
-        )
-        .unwrap();
-        assert_eq!(config.ui.status_indicators, StatusIndicatorStyle::Symbols);
-    }
-
-    #[test]
-    fn pane_borders_legacy_booleans_map_to_modes() {
-        let enabled: Config = toml::from_str("[ui]\npane_borders = true").unwrap();
-        assert_eq!(enabled.ui.pane_borders, PaneBordersConfig::Auto);
-
-        let disabled: Config = toml::from_str("[ui]\npane_borders = false").unwrap();
-        assert_eq!(disabled.ui.pane_borders, PaneBordersConfig::Off);
-
-        let auto: Config = toml::from_str("[ui]\npane_borders = \"auto\"").unwrap();
-        assert_eq!(auto.ui.pane_borders, PaneBordersConfig::Auto);
-
-        let off: Config = toml::from_str("[ui]\npane_borders = \"off\"").unwrap();
-        assert_eq!(off.ui.pane_borders, PaneBordersConfig::Off);
-
-        let unknown = toml::from_str::<Config>("[ui]\npane_borders = \"framed\"")
-            .unwrap_err()
-            .to_string();
-        assert!(unknown.contains("\"auto\", \"always\", \"off\", or a legacy boolean"));
-
-        let wrong_type = toml::from_str::<Config>("[ui]\npane_borders = 3")
-            .unwrap_err()
-            .to_string();
-        assert!(wrong_type.contains("\"auto\", \"always\", \"off\", or a legacy boolean"));
-    }
-
-    #[test]
     fn pane_appearance_defaults_and_parse() {
         let default_config = Config::default();
-        assert_eq!(default_config.ui.pane_borders, PaneBordersConfig::Auto);
-        assert!(default_config.ui.pane_outer_borders);
+        assert!(default_config.ui.pane_borders);
         assert!(default_config.ui.pane_scrollbars);
         assert!(default_config.ui.pane_gaps);
         assert!(!default_config.ui.show_agent_labels_on_pane_borders);
@@ -1560,41 +1425,128 @@ status_indicators = "symbols"
             default_config.ui.tab_bar_position,
             TabBarPositionConfig::Top
         );
-        assert!(default_config.ui.tab_bar_right.is_empty());
-        assert_eq!(default_config.ui.tab_bar_right_separator, " ");
 
         let toml = r#"
 [ui]
-pane_borders = "always"
-pane_outer_borders = false
+pane_borders = false
 pane_scrollbars = false
 pane_gaps = true
 show_agent_labels_on_pane_borders = true
 hide_tab_bar_when_single_tab = true
 tab_bar_position = "bottom"
-tab_bar_right = [
-  { type = "zoom" },
-  { type = "hostname" },
-  { type = "datetime", format = "%H:%M" },
-  { type = "text", text = "prod" },
-  { type = "command", command = "status.sh", interval_seconds = 10, timeout_seconds = 3 },
-]
-tab_bar_right_separator = " · "
 "#;
         let config: Config = toml::from_str(toml).unwrap();
-        assert_eq!(config.ui.pane_borders, PaneBordersConfig::Always);
-        assert!(!config.ui.pane_outer_borders);
+        assert!(!config.ui.pane_borders);
         assert!(!config.ui.pane_scrollbars);
         assert!(config.ui.pane_gaps);
         assert!(config.ui.show_agent_labels_on_pane_borders);
         assert!(config.ui.hide_tab_bar_when_single_tab);
         assert_eq!(config.ui.tab_bar_position, TabBarPositionConfig::Bottom);
-        assert_eq!(config.ui.tab_bar_right.len(), 5);
-        assert!(matches!(
-            config.ui.tab_bar_right[1],
-            TabBarRightEntryConfig::Hostname
-        ));
-        assert_eq!(config.ui.tab_bar_right_separator, " · ");
+    }
+
+    #[test]
+    fn island_config_defaults_when_absent() {
+        let config: Config = toml::from_str("").unwrap();
+
+        assert_eq!(config.ui.tab_bar_style, TabBarStyleConfig::Island);
+        assert_eq!(config.ui.island.position, IslandPositionConfig::Center);
+        assert_eq!(config.ui.island.display, IslandDisplayConfig::Dots);
+        assert_eq!(config.ui.island.caps, IslandCapsConfig::Round);
+        assert_eq!(config.ui.island.motion, IslandMotionConfig::Smooth);
+        assert!(config.ui.island.active_title);
+        assert_eq!(config.ui.island.arrivals, IslandArrivalsConfig::Toast);
+        assert_eq!(config.ui.island.bell, "🔔");
+        let island = toml::from_str::<Config>("[ui.island]\ndisplay = \"numbers\"\n")
+            .unwrap()
+            .ui
+            .island;
+        assert!(island.active_title);
+        assert_eq!(island.arrivals, IslandArrivalsConfig::Toast);
+        assert_eq!(island.bell, "🔔");
+    }
+
+    #[test]
+    fn tab_bar_style_parses_classic() {
+        let config: Config = toml::from_str(
+            r#"
+[ui]
+tab_bar_style = "classic"
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.ui.tab_bar_style, TabBarStyleConfig::Classic);
+    }
+
+    #[test]
+    fn island_config_parses_position_and_display() {
+        let config: Config = toml::from_str(
+            r#"
+[ui.island]
+position = "left"
+display = "labels"
+active_title = false
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.ui.island.position, IslandPositionConfig::Left);
+        assert_eq!(config.ui.island.display, IslandDisplayConfig::Labels);
+        assert!(!config.ui.island.active_title);
+    }
+
+    #[test]
+    fn island_caps_parses_square() {
+        let config: Config = toml::from_str(
+            r#"
+[ui.island]
+caps = "square"
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.ui.island.caps, IslandCapsConfig::Square);
+    }
+
+    #[test]
+    fn island_motion_parses_all_values() {
+        for (value, expected) in [
+            ("smooth", IslandMotionConfig::Smooth),
+            ("steps", IslandMotionConfig::Steps),
+            ("off", IslandMotionConfig::Off),
+        ] {
+            let toml = format!("[ui.island]\nmotion = \"{value}\"\n");
+            let config: Config = toml::from_str(&toml).unwrap();
+            assert_eq!(config.ui.island.motion, expected);
+        }
+    }
+
+    #[test]
+    fn island_motion_rejects_unknown_value() {
+        assert!(toml::from_str::<Config>("[ui.island]\nmotion = \"unknown\"\n").is_err());
+    }
+
+    #[test]
+    fn island_arrivals_parses_silent_and_rejects_unknown_value() {
+        let config: Config = toml::from_str("[ui.island]\narrivals = \"silent\"\n").unwrap();
+        assert_eq!(config.ui.island.arrivals, IslandArrivalsConfig::Silent);
+        assert!(toml::from_str::<Config>("[ui.island]\narrivals = \"unknown\"\n").is_err());
+    }
+
+    #[test]
+    fn island_bell_parses_string_override() {
+        let config: Config = toml::from_str("[ui.island]\nbell = \"B\"\n").unwrap();
+        assert_eq!(config.ui.island.bell, "B");
+    }
+
+    #[test]
+    fn tab_bar_style_rejects_unknown_value() {
+        let toml = r#"
+[ui]
+tab_bar_style = "unknown"
+"#;
+
+        assert!(toml::from_str::<Config>(toml).is_err());
     }
 
     #[test]
@@ -1926,19 +1878,40 @@ position = "top-center"
     }
 
     #[test]
-    fn toast_config_defaults_preserve_existing_behavior_with_delay() {
+    fn toast_config_defaults_to_island_with_existing_delivery_and_delay() {
         let config = Config::default();
         assert_eq!(config.ui.toast.delivery, ToastDelivery::Off);
         assert_eq!(config.ui.toast.delay_seconds, 1);
-        assert_eq!(
-            config.ui.toast.herdr.position,
-            ToastHerdrPosition::BottomRight
-        );
+        assert_eq!(config.ui.toast.herdr.position, ToastHerdrPosition::Island);
         assert!(config.ui.toast.clipboard.enabled);
         assert_eq!(
             config.ui.toast.clipboard.position,
             ToastClipboardPosition::BottomCenter
         );
+    }
+
+    #[test]
+    fn toast_config_absent_position_defaults_to_island() {
+        for source in ["", "[ui.toast]", "[ui.toast.herdr]"] {
+            let config: Config = toml::from_str(source).unwrap();
+            assert_eq!(config.ui.toast.herdr.position, ToastHerdrPosition::Island);
+        }
+    }
+
+    #[test]
+    fn toast_config_parses_island_and_bottom_right_escape_hatch() {
+        for (value, expected) in [
+            ("island", ToastHerdrPosition::Island),
+            ("bottom-right", ToastHerdrPosition::BottomRight),
+        ] {
+            let config: Config =
+                toml::from_str(&format!("[ui.toast.herdr]\nposition = \"{value}\"")).unwrap();
+            assert_eq!(config.ui.toast.herdr.position, expected);
+            assert_eq!(
+                serde_json::to_string(&expected).unwrap(),
+                format!("\"{value}\"")
+            );
+        }
     }
 
     #[test]
@@ -2010,45 +1983,6 @@ delay_seconds = {}
     }
 
     #[test]
-    fn server_headless_size_defaults_and_parses() {
-        let default_config = Config::default();
-        assert_eq!(
-            default_config.server.headless_cols,
-            crate::config::DEFAULT_HEADLESS_COLS
-        );
-        assert_eq!(
-            default_config.server.headless_rows,
-            crate::config::DEFAULT_HEADLESS_ROWS
-        );
-
-        let config: Config = toml::from_str(
-            r#"[server]
-headless_cols = 160
-headless_rows = 50
-"#,
-        )
-        .unwrap();
-        assert_eq!(config.server.headless_cols, 160);
-        assert_eq!(config.server.headless_rows, 50);
-
-        let invalid: Config = toml::from_str(
-            r#"[server]
-headless_cols = 0
-headless_rows = 50
-"#,
-        )
-        .unwrap();
-        assert!(invalid.invalid_headless_size_diagnostic().is_some());
-        assert_eq!(
-            invalid.headless_size(),
-            (
-                crate::config::DEFAULT_HEADLESS_COLS,
-                crate::config::DEFAULT_HEADLESS_ROWS
-            )
-        );
-    }
-
-    #[test]
     fn advanced_defaults_include_scrollback_limit_bytes() {
         let config = Config::default();
         assert_eq!(
@@ -2071,41 +2005,16 @@ pane_history = true
     }
 
     #[test]
-    fn kitty_graphics_default_on_with_stable_opt_out() {
-        assert!(Config::default().kitty_graphics_enabled());
+    fn kitty_graphics_default_off_and_parse() {
+        let config = Config::default();
+        assert!(!config.experimental.kitty_graphics);
 
-        let config: Config = toml::from_str(
-            r#"
-[terminal]
-kitty_graphics = false
-"#,
-        )
-        .unwrap();
-        assert!(!config.kitty_graphics_enabled());
-    }
-
-    #[test]
-    fn legacy_experimental_kitty_graphics_setting_remains_compatible() {
-        let disabled: Config = toml::from_str(
-            r#"
-[experimental]
-kitty_graphics = false
-"#,
-        )
-        .unwrap();
-        assert!(!disabled.kitty_graphics_enabled());
-
-        let stable_setting_wins: Config = toml::from_str(
-            r#"
-[terminal]
-kitty_graphics = false
-
+        let toml = r#"
 [experimental]
 kitty_graphics = true
-"#,
-        )
-        .unwrap();
-        assert!(!stable_setting_wins.kitty_graphics_enabled());
+"#;
+        let config: Config = toml::from_str(toml).unwrap();
+        assert!(config.experimental.kitty_graphics);
     }
 
     #[test]
@@ -2119,8 +2028,7 @@ switch_ascii_input_source_in_prefix = true
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert!(config.experimental.allow_nested);
-        assert_eq!(config.experimental.kitty_graphics, Some(true));
-        assert!(config.kitty_graphics_enabled());
+        assert!(config.experimental.kitty_graphics);
         assert!(config.experimental.pane_history);
         assert!(config.experimental.switch_ascii_input_source_in_prefix);
     }

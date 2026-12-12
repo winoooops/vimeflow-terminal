@@ -1,6 +1,6 @@
-#![cfg(all(unix, not(target_os = "macos")))]
+#![cfg(not(target_os = "macos"))]
 
-pub mod support;
+mod support;
 
 #[path = "cli/mod.rs"]
 mod cases;

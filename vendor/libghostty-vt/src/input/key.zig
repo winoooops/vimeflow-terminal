@@ -352,7 +352,8 @@ pub const Key = enum(c_int) {
         )) |key| return key;
 
         // We need to convert FooBar to foo_bar
-        var w: std.Io.Writer = .fixed(&result);
+        var fbs = std.io.fixedBufferStream(&result);
+        const w = fbs.writer();
         for (code, 0..) |ch, i| switch (ch) {
             'a'...'z' => w.writeByte(ch) catch return null,
 
@@ -366,7 +367,7 @@ pub const Key = enum(c_int) {
             else => return null,
         };
 
-        return std.meta.stringToEnum(Key, w.buffered());
+        return std.meta.stringToEnum(Key, fbs.getWritten());
     }
 
     /// Converts a Ghostty key enum value to a W3C key code.
@@ -378,7 +379,8 @@ pub const Key = enum(c_int) {
                 const name = @tagName(tag);
 
                 var buf: [128]u8 = undefined;
-                var w: std.Io.Writer = .fixed(&buf);
+                var fbs = std.io.fixedBufferStream(&buf);
+                const w = fbs.writer();
                 var i: usize = 0;
                 while (i < name.len) {
                     if (i == 0) {
@@ -394,7 +396,7 @@ pub const Key = enum(c_int) {
                 }
 
                 const written = buf;
-                const result = written[0..w.end];
+                const result = written[0..fbs.getWritten().len];
                 break :w3c result;
             },
         };

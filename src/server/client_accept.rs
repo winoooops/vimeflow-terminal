@@ -1,5 +1,5 @@
 use std::io;
-use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc};
+use std::sync::{atomic::AtomicBool, Arc};
 
 use interprocess::local_socket::traits::{Listener as _, Stream as _};
 use tokio::sync::mpsc;
@@ -16,9 +16,6 @@ pub(crate) fn accept_pending_client_connections(
     server_event_tx: &mpsc::Sender<ServerEvent>,
 ) -> io::Result<()> {
     loop {
-        if should_quit.load(Ordering::Acquire) {
-            break;
-        }
         match listener.accept() {
             Ok(stream) => {
                 let client_id = *next_client_id;
@@ -31,7 +28,7 @@ pub(crate) fn accept_pending_client_connections(
 
                 let should_quit = should_quit.clone();
                 let server_event_tx = server_event_tx.clone();
-                let spawned = crate::thread_spawn::spawn_named("herdr-client-conn", move || {
+                std::thread::spawn(move || {
                     if let Err(err) = client_transport::handle_client_handshake(
                         stream,
                         client_id,
@@ -41,9 +38,6 @@ pub(crate) fn accept_pending_client_connections(
                         debug!(client_id, err = %err, "client handshake failed");
                     }
                 });
-                if let Err(err) = spawned {
-                    warn!(client_id, err = %err, "failed to spawn client connection thread; dropping connection");
-                }
             }
             Err(ref err) if err.kind() == io::ErrorKind::WouldBlock => break,
             Err(err) => {

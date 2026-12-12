@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::harness::*;
 
 #[test]
@@ -274,33 +275,6 @@ fn help_commands_exit_successfully() {
 }
 
 #[test]
-fn root_and_command_group_help_point_agents_to_plain_text_docs() {
-    for args in [&["--help"][..], &["agent", "--help"][..]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
-            .args(args)
-            .env_remove("HERDR_SOCKET_PATH")
-            .env_remove("HERDR_CLIENT_SOCKET_PATH")
-            .env_remove("HERDR_ENV")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "herdr {} failed", args.join(" "));
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        for expected in [
-            "Are you an AI? Use these resources ONLY IF your task specifically asks you to:",
-            "https://herdr.dev/agent-guide.md",
-            "https://herdr.dev/llms.txt",
-            "vimeflow --skill",
-        ] {
-            assert!(
-                stdout.contains(expected),
-                "herdr {} help did not contain {expected:?}: {stdout}",
-                args.join(" ")
-            );
-        }
-    }
-}
-
-#[test]
 fn subcommand_help_explains_automation_semantics_without_a_server() {
     let cases: &[(&[&str], &str)] = &[
         (&["agent", "wait", "--help"], "Without --until"),
@@ -360,7 +334,7 @@ fn removed_wait_and_agent_send_commands_are_rejected() {
         .arg("--help")
         .output()
         .unwrap();
-    assert!(!String::from_utf8_lossy(&help.stdout).contains("vimeflow wait <subcommand>"));
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("herdr wait <subcommand>"));
 
     let send = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
         .args(["agent", "send", "reviewer", "hello"])
@@ -368,8 +342,8 @@ fn removed_wait_and_agent_send_commands_are_rejected() {
         .unwrap();
     assert_eq!(send.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&send.stderr);
-    assert!(stderr.contains("vimeflow agent send-keys"));
-    assert!(!stderr.contains("vimeflow agent send <"));
+    assert!(stderr.contains("herdr agent send-keys"));
+    assert!(!stderr.contains("herdr agent send <"));
 }
 
 #[test]
@@ -420,35 +394,40 @@ fn agent_cli_rejects_invalid_wait_and_rename_grammar_locally() {
 }
 
 #[test]
-fn completion_command_prints_zsh_script_without_session_startup() {
-    let output = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
-        .args(["completion", "zsh"])
-        .env_remove("HERDR_SOCKET_PATH")
-        .env_remove("HERDR_CLIENT_SOCKET_PATH")
-        .env_remove("HERDR_ENV")
-        .output()
-        .unwrap();
+fn completion_command_registers_vimeflow_without_session_startup() {
+    for (shell, registration) in [
+        ("zsh", "#compdef vimeflow"),
+        ("bash", "complete -F _vimeflow"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
+            .args(["completion", shell])
+            .env_remove("HERDR_SOCKET_PATH")
+            .env_remove("HERDR_CLIENT_SOCKET_PATH")
+            .env_remove("HERDR_ENV")
+            .output()
+            .unwrap();
 
-    assert!(
-        output.status.success(),
-        "status={:?} stderr={}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("#compdef vimeflow"), "stdout: {stdout}");
-    assert!(
+        assert!(
+            output.status.success(),
+            "status={:?} stderr={}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains(registration), "stdout: {stdout}");
+        assert!(
         !stdout.contains("--cwd=[]"),
         "zsh completions should not suggest equals-style values unsupported by most manual parsers: {stdout}"
     );
-    assert!(
-        !stdout.contains("--direction=[]"),
-        "zsh completions should not suggest equals-style direction values: {stdout}"
-    );
-    assert!(
-        !stdout.contains("live-handoff"),
-        "internal server handoff command should not be completed: {stdout}"
-    );
+        assert!(
+            !stdout.contains("--direction=[]"),
+            "zsh completions should not suggest equals-style direction values: {stdout}"
+        );
+        assert!(
+            !stdout.contains("live-handoff"),
+            "internal server handoff command should not be completed: {stdout}"
+        );
+    }
 }
 
 #[test]
@@ -461,7 +440,7 @@ fn root_help_hides_explicit_client_command() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        !stdout.contains("vimeflow client"),
+        !stdout.contains("herdr client"),
         "root help should not advertise the internal client command: {stdout}"
     );
 }
@@ -492,7 +471,7 @@ fn api_schema_default_output_is_a_short_summary() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Herdr API schema"), "stdout: {stdout}");
     assert!(
-        stdout.contains("Use `vimeflow api schema --json`"),
+        stdout.contains("Use `herdr api schema --json`"),
         "stdout: {stdout}"
     );
     assert!(
@@ -624,7 +603,7 @@ fn removed_show_changelog_flag_fails_before_nested_guard() {
         "stderr: {stderr}"
     );
     assert!(
-        !stderr.contains("nested herdr"),
+        !stderr.contains("nested vimeflow"),
         "unknown flag should be rejected before nested guard: {stderr}"
     );
 }

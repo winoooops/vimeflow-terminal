@@ -1,3 +1,5 @@
+// Modified from herdr by the vimeflow project — see FORK.md
+
 use std::path::PathBuf;
 
 use crate::api::schema::{
@@ -65,7 +67,7 @@ impl App {
         let cwd = cwd.map(PathBuf::from).unwrap_or_else(|| {
             self.resolve_new_terminal_cwd(self.focused_pane_cwd_in_workspace(ws_idx))
         });
-        let (rows, cols) = self.state.new_pane_size(crate::ui::NewPanePlacement::Alone);
+        let (rows, cols) = self.state.estimate_pane_size();
         let default_shell = self.state.default_shell.clone();
         let scrollback_limit_bytes = self.state.pane_scrollback_limit_bytes;
         let host_terminal_theme = self.state.host_terminal_theme;
@@ -117,6 +119,9 @@ impl App {
                     self.state.switch_workspace_tab(ws_idx, tab_idx);
                     self.state.mode = Mode::Terminal;
                 }
+                if self.state.active == Some(ws_idx) {
+                    self.clear_island_animation();
+                }
                 self.schedule_session_save();
                 self.emit_tab_created_events(ws_idx, tab_idx);
                 encode_success(
@@ -157,6 +162,21 @@ impl App {
         };
         tab.set_custom_name(params.label.clone());
         crate::logging::tab_renamed(&workspace_id, &tab_id);
+        if self.state.active == Some(ws_idx) {
+            // Reflow the tab bar so the new label width takes effect immediately.
+            // The tab bar renders into cached hit areas; without this refresh the
+            // old geometry lingers until the next refresh (e.g. a tab switch),
+            // leaving the visible label stale. Mirrors handle_tab_move.
+            self.state.refresh_tab_bar_view();
+            if self.state.island.display == crate::config::IslandDisplayConfig::Labels
+                || self.state.island.active_title
+            {
+                // A renamed label changes the animated endpoint geometry while
+                // the in-flight springs still target pre-rename widths; snap
+                // instead of settling against obsolete targets.
+                self.clear_island_animation();
+            }
+        }
         self.schedule_session_save();
         self.emit_event(EventEnvelope {
             event: EventKind::TabRenamed,
@@ -199,6 +219,11 @@ impl App {
         let tabs = self.tab_list_info(ws_idx);
         if moved {
             self.schedule_session_save();
+            if self.state.active == Some(ws_idx) {
+                self.clear_island_animation();
+                self.state.tab_scroll_follow_active = true;
+                self.state.refresh_tab_bar_view();
+            }
             self.emit_event(EventEnvelope {
                 event: EventKind::TabMoved,
                 data: EventData::TabMoved {
@@ -233,12 +258,6 @@ impl App {
             .unwrap_or_default();
 
         if closes_workspace {
-            if let Err(response) = self.require_restored_group_close_ready(
-                &id,
-                &self.state.workspace_close_indices(ws_idx),
-            ) {
-                return response;
-            }
             if self.state.confirm_implicit_worktree_group_close(ws_idx) {
                 return encode_error(
                     id,
@@ -247,6 +266,9 @@ impl App {
                 );
             }
             let workspace = self.workspace_info(ws_idx);
+            if self.state.active == Some(ws_idx) {
+                self.clear_island_animation();
+            }
             self.state.selected = ws_idx;
             self.state.close_selected_workspace();
             self.state.remove_plugin_pane_records(pane_ids);
@@ -277,6 +299,9 @@ impl App {
                 "tab_close_failed",
                 format!("tab {} could not be closed", target.tab_id),
             );
+        }
+        if self.state.active == Some(ws_idx) {
+            self.clear_island_animation();
         }
         self.state.remove_plugin_pane_records(pane_ids);
         self.state.remove_unattached_terminal_ids(terminal_ids);
@@ -324,24 +349,169 @@ mod tests {
     use super::*;
     use crate::{
         api::schema::SuccessResponse,
+        app::state::{IslandAnim, IslandSpring},
         config::{Config, ShellModeConfig},
         workspace::Workspace,
     };
+
+    fn island_anim() -> IslandAnim {
+        IslandAnim {
+            from_tab: 0,
+            to_tab: 1,
+            display: crate::config::IslandDisplayConfig::Dots,
+            page_start: 0,
+            page_len: 2,
+            outgoing_width: IslandSpring::new(3.0, 1.0),
+            incoming_width: IslandSpring::new(3.0, 5.0),
+            capsule_total: IslandSpring::new(6.0, 6.0),
+        }
+    }
+
+    #[test]
+    fn api_layout_apply_clears_island_animation_up_front() {
+        let event_hub = crate::api::EventHub::default();
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub);
+        app.state.workspaces = vec![Workspace::test_new("tabs")];
+        app.state.active = Some(0);
+        app.state.island_anim = Some(island_anim());
+
+        // Layout application is a topology change; the animation must clear
+        // even on a failing call (the clear is deliberately up front).
+        let params: crate::api::schema::LayoutApplyParams = serde_json::from_value(
+            serde_json::json!({ "workspace_id": "w999", "root": { "type": "pane" } }),
+        )
+        .expect("layout apply params");
+        let _ = app.handle_layout_apply("req".into(), params);
+
+        assert!(app.state.island_anim.is_none());
+    }
+
+    #[test]
+    fn api_pane_move_clears_island_animation_up_front() {
+        let event_hub = crate::api::EventHub::default();
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub);
+        app.state.workspaces = vec![Workspace::test_new("tabs")];
+        app.state.active = Some(0);
+        app.state.island_anim = Some(island_anim());
+
+        let params: crate::api::schema::PaneMoveParams =
+            serde_json::from_value(serde_json::json!({
+                "pane_id": "w999:p1",
+                "destination": { "type": "tab", "tab_id": "w999:t1", "split": "right" }
+            }))
+            .expect("pane move params");
+        let _ = app.handle_pane_move("req".into(), params);
+
+        assert!(app.state.island_anim.is_none());
+    }
+
+    #[test]
+    fn api_pane_close_clears_island_animation_when_tab_removed() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(
+            &Config::default(),
+            true,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        let mut workspace = Workspace::test_new("tabs");
+        workspace.test_add_tab(Some("two"));
+        app.state.workspaces = vec![workspace];
+        app.state.active = Some(0);
+        app.state.selected = 0;
+        app.state.island_anim = Some(island_anim());
+        let pane_id = app.state.workspaces[0].tabs[1].root_pane;
+        let public_pane_id = app.public_pane_id(0, pane_id).unwrap();
+
+        let response = app.handle_pane_close(
+            "req".into(),
+            crate::api::schema::PaneTarget {
+                pane_id: public_pane_id,
+            },
+        );
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(success.result, ResponseResult::Ok {});
+        assert_eq!(app.state.workspaces[0].tabs.len(), 1);
+        assert!(app.state.island_anim.is_none());
+    }
+
+    #[test]
+    fn api_tab_rename_clears_island_animation_when_titles_render() {
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(
+            &Config::default(),
+            true,
+            None,
+            api_rx,
+            crate::api::EventHub::default(),
+        );
+        let mut workspace = Workspace::test_new("tabs");
+        workspace.test_add_tab(Some("two"));
+        app.state.workspaces = vec![workspace];
+        app.state.active = Some(0);
+        app.state.selected = 0;
+        let tab_id = app.public_tab_id(0, 1).unwrap();
+
+        app.state.island.display = crate::config::IslandDisplayConfig::Dots;
+        app.state.island.active_title = false;
+        app.state.island_anim = Some(island_anim());
+        let response = app.handle_tab_rename(
+            "req".into(),
+            TabRenameParams {
+                tab_id: tab_id.clone(),
+                label: "renamed".into(),
+            },
+        );
+        serde_json::from_str::<SuccessResponse>(&response).unwrap();
+        assert!(
+            app.state.island_anim.is_some(),
+            "untitled dots keep the animation on rename"
+        );
+
+        app.state.island.active_title = true;
+        let response = app.handle_tab_rename(
+            "req".into(),
+            TabRenameParams {
+                tab_id: tab_id.clone(),
+                label: "renamed-with-title".into(),
+            },
+        );
+        serde_json::from_str::<SuccessResponse>(&response).unwrap();
+        assert!(
+            app.state.island_anim.is_none(),
+            "titled dots snap the animation on rename"
+        );
+
+        app.state.island.display = crate::config::IslandDisplayConfig::Labels;
+        app.state.island.active_title = false;
+        app.state.island_anim = Some(island_anim());
+        let response = app.handle_tab_rename(
+            "req".into(),
+            TabRenameParams {
+                tab_id,
+                label: "renamed-again".into(),
+            },
+        );
+        serde_json::from_str::<SuccessResponse>(&response).unwrap();
+        assert!(
+            app.state.island_anim.is_none(),
+            "labels display snaps the animation on rename"
+        );
+    }
 
     #[test]
     fn api_tab_close_last_tab_closes_workspace_and_emits_both_events() {
         let event_hub = crate::api::EventHub::default();
         let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut app = App::new(
-            &Config::default(),
-            crate::app::AppPolicy::TEST,
-            None,
-            api_rx,
-            event_hub.clone(),
-        );
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub.clone());
         app.state.workspaces = vec![Workspace::test_new("tabs")];
         app.state.active = Some(0);
         app.state.selected = 0;
+        app.state.island_anim = Some(island_anim());
         let tab_id = app.public_tab_id(0, 0).unwrap();
         let workspace_id = app.public_workspace_id(0);
 
@@ -356,6 +526,7 @@ mod tests {
         assert_eq!(success.result, ResponseResult::Ok {});
         assert!(app.state.workspaces.is_empty());
         assert!(app.state.active.is_none());
+        assert!(app.state.island_anim.is_none());
         let events = event_hub.events_after(0);
         assert_eq!(
             events
@@ -382,22 +553,41 @@ mod tests {
     }
 
     #[test]
-    fn api_tab_move_reorders_tabs_in_target_workspace() {
-        let event_hub = crate::api::EventHub::default();
+    fn api_tab_close_clears_active_island_animation() {
         let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
         let mut app = App::new(
             &Config::default(),
-            crate::app::AppPolicy::TEST,
+            true,
             None,
             api_rx,
-            event_hub.clone(),
+            crate::api::EventHub::default(),
         );
+        let mut workspace = Workspace::test_new("tabs");
+        workspace.test_add_tab(Some("two"));
+        app.state.workspaces = vec![workspace];
+        app.state.active = Some(0);
+        app.state.island_anim = Some(island_anim());
+        let tab_id = app.public_tab_id(0, 1).unwrap();
+
+        let response = app.handle_tab_close("req".into(), TabTarget { tab_id });
+
+        let success: SuccessResponse = serde_json::from_str(&response).unwrap();
+        assert_eq!(success.result, ResponseResult::Ok {});
+        assert!(app.state.island_anim.is_none());
+    }
+
+    #[test]
+    fn api_tab_move_reorders_tabs_in_target_workspace() {
+        let event_hub = crate::api::EventHub::default();
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub.clone());
         let mut workspace = Workspace::test_new("tabs");
         workspace.test_add_tab(Some("two"));
         workspace.test_add_tab(Some("three"));
         app.state.workspaces = vec![workspace];
         app.state.active = Some(0);
         app.state.selected = 0;
+        app.state.island_anim = Some(island_anim());
         let moved_root = app.state.workspaces[0].tabs[0].root_pane;
         let moved_id = app.public_tab_id(0, 0).unwrap();
 
@@ -414,6 +604,7 @@ mod tests {
             panic!("expected tab list");
         };
         assert_eq!(app.state.workspaces[0].tabs[2].root_pane, moved_root);
+        assert!(app.state.island_anim.is_none());
         assert_eq!(tabs[2].tab_id, app.public_tab_id(0, 2).unwrap());
         let events = event_hub.events_after(0);
         assert!(events.iter().any(|(_, event)| {
@@ -431,17 +622,43 @@ mod tests {
         }));
     }
 
+    #[test]
+    fn api_tab_rename_reflows_active_tab_bar() {
+        let event_hub = crate::api::EventHub::default();
+        let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub);
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
+        let workspace = Workspace::test_new("tabs");
+        app.state.workspaces = vec![workspace];
+        app.state.active = Some(0);
+        app.state.selected = 0;
+        app.state.view.tab_bar_rect = ratatui::layout::Rect::new(0, 0, 60, 1);
+        app.state.refresh_tab_bar_view();
+
+        let tab_id = app.public_tab_id(0, 0).unwrap();
+        let width_before = app.state.view.tab_hit_areas[0].width;
+
+        app.handle_tab_rename(
+            "req".into(),
+            TabRenameParams {
+                tab_id,
+                label: "a much longer custom tab label".into(),
+            },
+        );
+
+        let width_after = app.state.view.tab_hit_areas[0].width;
+        assert!(
+            width_after > width_before,
+            "tab bar should reflow to the new label width immediately: \
+             before={width_before}, after={width_after}"
+        );
+    }
+
     #[tokio::test]
     async fn tab_create_follows_cached_focused_pane_cwd_without_runtime() {
         let event_hub = crate::api::EventHub::default();
         let (_api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-        let mut app = App::new(
-            &Config::default(),
-            crate::app::AppPolicy::TEST,
-            None,
-            api_rx,
-            event_hub,
-        );
+        let mut app = App::new(&Config::default(), true, None, api_rx, event_hub);
         app.state.default_shell = exiting_test_command().into();
         app.state.shell_mode = ShellModeConfig::NonLogin;
         let workspace = Workspace::test_new("tabs");
@@ -449,6 +666,7 @@ mod tests {
         app.state.workspaces = vec![workspace];
         app.state.active = Some(0);
         app.state.selected = 0;
+        app.state.island_anim = Some(island_anim());
         app.state.ensure_test_terminals();
         let cached_cwd = std::env::temp_dir();
         let terminal_id = app.state.workspaces[0]
@@ -470,6 +688,7 @@ mod tests {
 
         let success: SuccessResponse = serde_json::from_str(&response).unwrap();
         assert!(matches!(success.result, ResponseResult::TabCreated { .. }));
+        assert!(app.state.island_anim.is_none());
         let created = &app.state.workspaces[0].tabs[1];
         let created_terminal_id = created.terminal_id(created.root_pane).unwrap();
         let created_cwd = &app.state.terminals.get(created_terminal_id).unwrap().cwd;
