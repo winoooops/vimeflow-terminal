@@ -1,6 +1,8 @@
 // Modified from herdr by the vimeflow project — see FORK.md
 //! Integration tests for multi-client server behavior.
 
+#![cfg(unix)]
+
 mod support;
 
 use std::collections::VecDeque;
@@ -272,6 +274,19 @@ fn create_workspace_and_root_pane(socket_path: &Path, label: &str) -> (String, S
         .to_string();
 
     (workspace_id, pane_id)
+}
+
+fn report_idle_agent(socket_path: &Path, pane_id: &str) {
+    let response = send_json_request(
+        socket_path,
+        &format!(
+            r#"{{"id":"report_agent","method":"pane.report_agent","params":{{"pane_id":"{pane_id}","agent":"pi","state":"idle","source":"multi-client-test"}}}}"#
+        ),
+    );
+    assert!(
+        response.get("error").is_none(),
+        "pane.report_agent should succeed: {response}"
+    );
 }
 
 fn pane_send_input(socket_path: &Path, pane_id: &str, text: &str) {
@@ -692,7 +707,7 @@ fn wait_for_frame(stream: &mut UnixStream, timeout: Duration) -> bool {
 fn wait_for_frame_matching_with_snapshots(
     stream: &mut UnixStream,
     timeout: Duration,
-    predicate: impl Fn(&FrameWire) -> bool,
+    mut predicate: impl FnMut(&FrameWire) -> bool,
 ) -> io::Result<(bool, Vec<String>)> {
     let deadline = Instant::now() + timeout;
     let mut snapshots = VecDeque::with_capacity(5);
@@ -746,6 +761,33 @@ fn frame_text(frame: &FrameWire) -> String {
 
 fn frame_contains_text(frame: &FrameWire, needle: &str) -> bool {
     frame_text(frame).contains(needle)
+}
+
+/// Index of the first agent visible in the agent panel. The fork renders the
+/// panel as multi-row cards, so page boundaries differ from upstream's one-line
+/// rows; tests compare indices instead of hard-coding labels.
+fn agent_panel_first_index(frame: &FrameWire) -> Option<u32> {
+    let text = frame_text(frame);
+    let line = text
+        .lines()
+        .skip_while(|line| !line.contains("agents"))
+        .skip(1)
+        .find(|line| line.contains("agent-"))?;
+    let start = line.find("agent-")? + "agent-".len();
+    line[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+fn agent_panel_shows(frame: &FrameWire, agent_label: &str) -> bool {
+    frame_text(frame)
+        .lines()
+        .skip_while(|line| !line.contains("agents"))
+        .skip(1)
+        .any(|line| line.contains(agent_label))
 }
 
 #[test]
@@ -823,6 +865,87 @@ fn multi_client_effective_size_shrinks_when_smaller_client_joins() {
     assert!(
         size_with_small_client.is_some(),
         "effective pane size should shrink when smaller client joins: before={large_only_size:?}, last_seen={last_seen_size:?}"
+    );
+
+    cleanup_spawned_herdr(server, base);
+}
+
+#[test]
+fn non_foreground_client_render_preserves_agent_panel_scroll() {
+    let _lock = test_lock();
+    let base = unique_test_dir();
+    let config_home = base.join("config");
+    let runtime_dir = base.join("runtime");
+    let api_socket = runtime_dir.join("herdr.sock");
+    let client_socket = runtime_dir.join("herdr-client.sock");
+
+    let server = spawn_server(&config_home, &runtime_dir, &api_socket);
+    wait_for_socket(&api_socket, Duration::from_secs(10));
+    wait_for_file(&client_socket, Duration::from_secs(10));
+
+    for index in 1..=23 {
+        let (_, pane_id) =
+            create_workspace_and_root_pane(&api_socket, &format!("agent-{index:02}"));
+        report_idle_agent(&api_socket, &pane_id);
+    }
+
+    let mut setup_client = connect_raw_client(&client_socket, 106, 40);
+    assert!(wait_for_frame(&mut setup_client, Duration::from_secs(2)));
+    drain_server_messages(&mut setup_client, Duration::from_millis(250));
+
+    let wheel_down = b"\x1b[<65;10;30M";
+    send_client_input(&mut setup_client, &wheel_down.repeat(20));
+    let mut bottom_index = None;
+    let (reached_bottom, setup_frames) = wait_for_frame_matching_with_snapshots(
+        &mut setup_client,
+        Duration::from_secs(3),
+        |frame| {
+            let at_bottom = agent_panel_shows(frame, "agent-23")
+                && agent_panel_first_index(frame).is_some_and(|index| index > 1);
+            if at_bottom {
+                bottom_index = agent_panel_first_index(frame);
+            }
+            at_bottom
+        },
+    )
+    .expect("setup frame decoding should succeed");
+    assert!(
+        reached_bottom,
+        "40-row client should scroll the agent panel to its final page; frames:\n{}",
+        setup_frames.join("\n--- frame ---\n")
+    );
+    send_client_detach(&mut setup_client);
+    drop(setup_client);
+
+    let mut tall_background = connect_raw_client(&client_socket, 106, 64);
+    assert!(wait_for_frame(&mut tall_background, Duration::from_secs(2)));
+    let mut probe = connect_raw_client(&client_socket, 106, 40);
+    let bottom_index = bottom_index.expect("bottom page index recorded");
+    let mut tall_index = None;
+    let (started_at_tall_limit, initial_frames) =
+        wait_for_frame_matching_with_snapshots(&mut probe, Duration::from_secs(3), |frame| {
+            tall_index = agent_panel_first_index(frame).filter(|index| *index < bottom_index);
+            tall_index.is_some()
+        })
+        .expect("initial probe frame decoding should succeed");
+    assert!(
+        started_at_tall_limit,
+        "tall client should normalize the shared scroll before the probe attaches; frames:\n{}",
+        initial_frames.join("\n--- frame ---\n")
+    );
+    drain_server_messages(&mut probe, Duration::from_millis(250));
+
+    send_client_input(&mut probe, wheel_down);
+    let tall_index = tall_index.expect("tall-limit page index recorded");
+    let (scrolled, probe_frames) =
+        wait_for_frame_matching_with_snapshots(&mut probe, Duration::from_secs(3), |frame| {
+            agent_panel_first_index(frame) == Some(tall_index + 1)
+        })
+        .expect("probe frame decoding should succeed");
+    assert!(
+        scrolled,
+        "background client projection must not undo the foreground wheel event; frames:\n{}",
+        probe_frames.join("\n--- frame ---\n")
     );
 
     cleanup_spawned_herdr(server, base);
