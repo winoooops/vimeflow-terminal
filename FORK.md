@@ -24,6 +24,10 @@ separate product branch.
 - Fork feature work follows the same rule (since 2026-08-27): no direct
   pushes to `main` — every change lands through a reviewed GitHub PR tied to
   a tracked issue; fork CI gates the PR.
+- `dev` is the integration branch (since 2026-12-11). Feature restores and
+  upstream release merges land on `dev` through reviewed PRs, with green fork
+  CI, and `dev` is promoted to `main` once it is stable. Fork CI runs for both
+  branches.
 
 `origin` points to the fork and `upstream` points to `herdrdev/herdr`.
 
@@ -36,11 +40,11 @@ navigation, compact-rail agent marks and part of title sync were removed from
 `main` as a result. The earlier v0.8.2 merge (#21, `107ca3e6`) had already
 landed with red fork CI and broke tests, although it kept the fork features.
 
-`main` was restored to `b811085a` (#20), the last state with all Vimeflow
+On the `dev` integration branch, the tree was restored to `b811085a` (#20), the last state with all Vimeflow
 features and passing fork CI tests. That puts the upstream base back at herdr
 v0.8.0. The later fork commits (#24, #25, #26 and the release CI fixes) were
 replayed on top, and the result was committed forward without rewriting
-history. The release workflow's Zig pin follows the vendored libghostty-vt
+history. `main` was left unchanged until `dev` is promoted. The release workflow's Zig pin follows the vendored libghostty-vt
 (0.15.2).
 
 The v0.8.2, v0.9.0 and v0.9.5 upstream merges will be redone as reviewed PRs
