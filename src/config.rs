@@ -27,8 +27,7 @@ pub use self::{
         IslandConfig, IslandDisplayConfig, IslandMotionConfig, IslandPositionConfig,
         NewTerminalCwdConfig, ShellModeConfig, SidebarCollapsedModeConfig, StatusIndicatorStyle,
         TabBarPositionConfig, TabBarStyleConfig, ToastClipboardPosition, ToastConfig,
-        ToastDelivery, ToastHerdrPosition,
-        UpdateChannelConfig, MAX_TOAST_DELAY_SECONDS,
+        ToastDelivery, ToastHerdrPosition, UpdateChannelConfig, MAX_TOAST_DELAY_SECONDS,
     },
     sidebar::{
         AgentSidebarToken, AgentsSidebarConfig, AgentsViewConfig, CompactRailLeadingConfig,

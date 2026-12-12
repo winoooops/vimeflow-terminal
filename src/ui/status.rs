@@ -12,7 +12,9 @@ use super::text::display_width_u16;
 use super::widgets::panel_contrast_fg;
 use crate::{
     app::state::{CopyFeedback, Palette, ToastKind, ToastNotification},
-    config::{StatusIndicatorStyle, TabBarPositionConfig, ToastClipboardPosition, ToastHerdrPosition},
+    config::{
+        StatusIndicatorStyle, TabBarPositionConfig, ToastClipboardPosition, ToastHerdrPosition,
+    },
     detect::AgentState,
 };
 
