@@ -1,3 +1,4 @@
+# Modified from herdr by the vimeflow project — see FORK.md
 # installed by herdr
 # managed by herdr; reinstalling or updating the integration overwrites this file.
 # add custom hooks beside this file instead of editing it.
@@ -19,7 +20,7 @@ try {
 
 $seq = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $sessionId = if ($null -ne $payload -and -not [string]::IsNullOrWhiteSpace($payload.session_id)) { $payload.session_id } else { $null }
-$herdr = if ([string]::IsNullOrWhiteSpace($env:HERDR_BIN_PATH)) { "herdr" } else { $env:HERDR_BIN_PATH }
+$herdr = if ([string]::IsNullOrWhiteSpace($env:HERDR_BIN_PATH)) { "vimeflow" } else { $env:HERDR_BIN_PATH }
 
 try {
     if ($Action -eq "session") {

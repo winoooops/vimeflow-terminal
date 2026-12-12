@@ -770,7 +770,8 @@ impl AppState {
                         // Require a real drop target before opening a reorder,
                         // so a report from off the tab bar cannot start a drag
                         // that has nowhere to land.
-                        if tab_drop_index.is_some()
+                        if self.tab_bar_style == crate::config::TabBarStyleConfig::Classic
+                            && tab_drop_index.is_some()
                             && delta_col.max(delta_row) >= TAB_DRAG_THRESHOLD
                         {
                             self.drag = Some(DragState {
@@ -2112,6 +2113,8 @@ mod tests {
     #[test]
     fn tab_click_survives_stray_drag_report_off_the_tab_bar() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         ws.active_tab = 1;
@@ -2181,6 +2184,8 @@ mod tests {
     #[test]
     fn concurrent_input_sources_keep_their_tab_clicks() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         ws.test_add_tab(None);
@@ -2281,6 +2286,8 @@ mod tests {
     #[test]
     fn tab_click_completes_while_other_source_reorders() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         ws.test_add_tab(None);
@@ -2343,6 +2350,8 @@ mod tests {
     #[test]
     fn releasing_input_source_clears_only_its_pending_tab_click() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         app.state.workspaces = vec![ws];
@@ -2378,6 +2387,8 @@ mod tests {
     #[tokio::test]
     async fn other_input_source_pane_gesture_is_not_swallowed_by_chrome_press() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         app.state.workspaces = vec![ws];
@@ -2432,6 +2443,8 @@ mod tests {
     #[test]
     fn other_input_source_cannot_release_tab_reorder() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(Some("second"));
         ws.test_add_tab(Some("third"));
@@ -2475,6 +2488,8 @@ mod tests {
     #[tokio::test]
     async fn tab_click_survives_stray_drag_report_into_a_mouse_reporting_pane() {
         let mut app = app_for_mouse_test();
+        // Upstream tab-bar fixture: exercise the classic strip, not the fork's island default.
+        app.state.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.test_add_tab(None);
         ws.active_tab = 1;

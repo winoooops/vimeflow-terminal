@@ -1017,11 +1017,13 @@ pub(super) fn render_sidebar_collapsed(app: &AppState, frame: &mut Frame, area: 
         }
 
         let leading = if app.compact_rail_numbers {
+            // Pad to two cells instead of adding a gap so two-digit positions
+            // keep their status dot inside the 3-cell rail (upstream #2239).
             RailLeading::Number {
                 value: visible_idx + 1,
-                field_width: 0,
+                field_width: 2,
                 style: num_style,
-                gap_style: Some(row_style),
+                gap_style: None,
             }
         } else {
             RailLeading::None
@@ -1061,7 +1063,12 @@ pub(super) fn render_sidebar_collapsed(app: &AppState, frame: &mut Frame, area: 
                 break;
             }
             let position = detail_idx + 1;
-            let position_style = Style::default().fg(p.overlay0);
+            let is_active = app.is_active_pane(detail.ws_idx, detail.tab_idx, detail.pane_id);
+            let position_style = if is_active {
+                Style::default().fg(p.text).bg(p.active_row_bg)
+            } else {
+                Style::default().fg(p.overlay0)
+            };
             let (icon, icon_style) =
                 state_icon(detail.state, detail.seen, app.status_indicators, p);
             let leading = match (app.compact_rail_leading, app.compact_rail_numbers) {
@@ -1089,7 +1096,6 @@ pub(super) fn render_sidebar_collapsed(app: &AppState, frame: &mut Frame, area: 
                     RailLeading::None
                 }
             };
-            let is_active = app.is_active_pane(detail.ws_idx, detail.tab_idx, detail.pane_id);
 
             if is_active {
                 let buf = frame.buffer_mut();

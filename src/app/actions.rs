@@ -3300,20 +3300,22 @@ impl AppState {
         let seen = pane.seen;
         let notification_kind = notification_kind_for_effective_state_change(change);
 
-        let island_arrival =
-            self.island_arrival_for_change(ws_idx, pane_id, change, notification_kind);
-        let deliver_stock_toast = island_arrival.is_none();
-        if let Some(delivery) = self.record_or_deliver_agent_notification(
-            ws_idx,
-            pane_id,
-            change,
-            notification_kind,
-            deliver_stock_toast,
-        ) {
-            self.apply_agent_notification_delivery(&delivery);
-        }
-        if let Some(toast) = island_arrival.and_then(|arrival| arrival.toast) {
-            self.toast = Some(toast);
+        if !suppress_completion {
+            let island_arrival =
+                self.island_arrival_for_change(ws_idx, pane_id, change, notification_kind);
+            let deliver_stock_toast = island_arrival.is_none();
+            if let Some(delivery) = self.record_or_deliver_agent_notification(
+                ws_idx,
+                pane_id,
+                change,
+                notification_kind,
+                deliver_stock_toast,
+            ) {
+                self.apply_agent_notification_delivery(&delivery);
+            }
+            if let Some(toast) = island_arrival.and_then(|arrival| arrival.toast) {
+                self.toast = Some(toast);
+            }
         }
 
         Some(seen)

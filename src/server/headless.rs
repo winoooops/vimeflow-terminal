@@ -1213,6 +1213,10 @@ impl HeadlessServer {
         let previous_effective_size = self.effective_size;
         self.sync_foreground_client_state_inner();
         if self.effective_size != previous_effective_size {
+            // Every effective-size change — client resize, promotion, connect,
+            // or removal — invalidates in-flight island geometry (page plans
+            // and label pagination reflow), so snap the animation here at the
+            // single choke point instead of per event.
             self.app.clear_island_animation();
         }
         self.sync_desired_prefix_input_source();

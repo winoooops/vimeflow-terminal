@@ -1,4 +1,5 @@
 #!/bin/sh
+# Modified from herdr by the vimeflow project — see FORK.md
 # managed by herdr; reinstalling the integration replaces this file.
 # HERDR_INTEGRATION_ID=qodercli
 # HERDR_INTEGRATION_VERSION=3
@@ -23,7 +24,7 @@ try:
         raise ValueError
     subprocess.run(
         [
-            os.environ.get("HERDR_BIN_PATH") or "herdr",
+            os.environ.get("HERDR_BIN_PATH") or "vimeflow",
             "pane", "report-agent-session", os.environ["HERDR_PANE_ID"],
             "--source", "herdr:qodercli", "--agent", "qodercli",
             "--agent-session-id", session_id, "--seq", str(time.time_ns()),

@@ -294,7 +294,7 @@ pub(crate) fn compute_tab_bar_view(app: &AppState, area: Rect) -> TabBarView {
             .map(|ws| {
                 compute_classic_tab_bar_view(
                     ws,
-                    area,
+                    tab_bar_content_area(app, area),
                     app.tab_scroll,
                     app.tab_scroll_follow_active,
                     app.mouse_capture,
@@ -590,6 +590,7 @@ mod tests {
     #[test]
     fn tab_bar_renders_ordered_status_entries_with_separator() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.tabs[0].zoomed = true;
         app.tab_bar_right = vec![
@@ -628,6 +629,7 @@ mod tests {
     #[test]
     fn hidden_status_entries_do_not_leave_dangling_separators() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         app.tab_bar_right = vec![
             crate::app::state::TabBarStatusSegment::Zoom,
             crate::app::state::TabBarStatusSegment::Text(None),
@@ -654,6 +656,7 @@ mod tests {
     #[test]
     fn status_reservation_keeps_a_minimum_width_tab_between_scroll_controls() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         app.tab_bar_right = vec![crate::app::state::TabBarStatusSegment::Text(Some(
             "x".into(),
         ))];
@@ -676,6 +679,7 @@ mod tests {
     #[test]
     fn combined_status_entries_yield_to_tab_controls_on_narrow_rows() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         app.tab_bar_right = vec![
             crate::app::state::TabBarStatusSegment::Text(Some(
                 "a-hostname-wider-than-the-whole-bar".into(),
@@ -700,6 +704,7 @@ mod tests {
     #[test]
     fn cjk_tab_labels_are_centered_by_display_width() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.tabs[0].set_custom_name("提交 herdr 的反馈".into());
 
@@ -730,6 +735,7 @@ mod tests {
     #[test]
     fn tab_labels_are_centered_in_their_cells() {
         let mut app = AppState::test_new();
+        app.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
         let mut ws = Workspace::test_new("test");
         ws.tabs[0].set_custom_name("omarchy".into());
 
@@ -848,7 +854,7 @@ mod tests {
             .map(|x| terminal.backend().buffer()[(x, 0)].symbol())
             .collect::<String>();
 
-        assert_eq!(row, concat!(" 1      ", " ", " work   ", " + ", "    "));
+        assert_eq!(row, "   1       work   +     ");
     }
 
     #[test]

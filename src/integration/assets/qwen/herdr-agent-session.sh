@@ -1,4 +1,5 @@
 #!/bin/sh
+# Modified from herdr by the vimeflow project — see FORK.md
 # managed by herdr; reinstalling the integration replaces this file.
 # HERDR_INTEGRATION_ID=qwen
 # HERDR_INTEGRATION_VERSION=1
@@ -27,7 +28,7 @@ try:
     source = payload.get("source")
     if not isinstance(session_id, str) or not session_id:
         raise ValueError
-    command = os.environ.get("HERDR_BIN_PATH") or "herdr"
+    command = os.environ.get("HERDR_BIN_PATH") or "vimeflow"
     args = [
         command, "pane", "report-agent-session", os.environ["HERDR_PANE_ID"],
         "--source", "herdr:qwen", "--agent", "qwen",
