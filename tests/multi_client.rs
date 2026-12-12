@@ -707,7 +707,7 @@ fn wait_for_frame(stream: &mut UnixStream, timeout: Duration) -> bool {
 fn wait_for_frame_matching_with_snapshots(
     stream: &mut UnixStream,
     timeout: Duration,
-    predicate: impl Fn(&FrameWire) -> bool,
+    mut predicate: impl FnMut(&FrameWire) -> bool,
 ) -> io::Result<(bool, Vec<String>)> {
     let deadline = Instant::now() + timeout;
     let mut snapshots = VecDeque::with_capacity(5);
@@ -763,13 +763,31 @@ fn frame_contains_text(frame: &FrameWire, needle: &str) -> bool {
     frame_text(frame).contains(needle)
 }
 
-fn agent_panel_starts_with(frame: &FrameWire, agent_label: &str) -> bool {
+/// Index of the first agent visible in the agent panel. The fork renders the
+/// panel as multi-row cards, so page boundaries differ from upstream's one-line
+/// rows; tests compare indices instead of hard-coding labels.
+fn agent_panel_first_index(frame: &FrameWire) -> Option<u32> {
+    let text = frame_text(frame);
+    let line = text
+        .lines()
+        .skip_while(|line| !line.contains("agents"))
+        .skip(1)
+        .find(|line| line.contains("agent-"))?;
+    let start = line.find("agent-")? + "agent-".len();
+    line[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+fn agent_panel_shows(frame: &FrameWire, agent_label: &str) -> bool {
     frame_text(frame)
         .lines()
         .skip_while(|line| !line.contains("agents"))
         .skip(1)
-        .find(|line| line.contains("agent-"))
-        .is_some_and(|line| line.contains(agent_label))
+        .any(|line| line.contains(agent_label))
 }
 
 #[test]
@@ -877,10 +895,18 @@ fn non_foreground_client_render_preserves_agent_panel_scroll() {
 
     let wheel_down = b"\x1b[<65;10;30M";
     send_client_input(&mut setup_client, &wheel_down.repeat(20));
+    let mut bottom_index = None;
     let (reached_bottom, setup_frames) = wait_for_frame_matching_with_snapshots(
         &mut setup_client,
         Duration::from_secs(3),
-        |frame| agent_panel_starts_with(frame, "agent-16"),
+        |frame| {
+            let at_bottom = agent_panel_shows(frame, "agent-23")
+                && agent_panel_first_index(frame).is_some_and(|index| index > 1);
+            if at_bottom {
+                bottom_index = agent_panel_first_index(frame);
+            }
+            at_bottom
+        },
     )
     .expect("setup frame decoding should succeed");
     assert!(
@@ -894,9 +920,12 @@ fn non_foreground_client_render_preserves_agent_panel_scroll() {
     let mut tall_background = connect_raw_client(&client_socket, 106, 64);
     assert!(wait_for_frame(&mut tall_background, Duration::from_secs(2)));
     let mut probe = connect_raw_client(&client_socket, 106, 40);
+    let bottom_index = bottom_index.expect("bottom page index recorded");
+    let mut tall_index = None;
     let (started_at_tall_limit, initial_frames) =
         wait_for_frame_matching_with_snapshots(&mut probe, Duration::from_secs(3), |frame| {
-            agent_panel_starts_with(frame, "agent-10")
+            tall_index = agent_panel_first_index(frame).filter(|index| *index < bottom_index);
+            tall_index.is_some()
         })
         .expect("initial probe frame decoding should succeed");
     assert!(
@@ -907,9 +936,10 @@ fn non_foreground_client_render_preserves_agent_panel_scroll() {
     drain_server_messages(&mut probe, Duration::from_millis(250));
 
     send_client_input(&mut probe, wheel_down);
+    let tall_index = tall_index.expect("tall-limit page index recorded");
     let (scrolled, probe_frames) =
         wait_for_frame_matching_with_snapshots(&mut probe, Duration::from_secs(3), |frame| {
-            agent_panel_starts_with(frame, "agent-11")
+            agent_panel_first_index(frame) == Some(tall_index + 1)
         })
         .expect("probe frame decoding should succeed");
     assert!(
