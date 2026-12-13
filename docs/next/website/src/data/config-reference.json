@@ -1091,6 +1091,29 @@
           "description": "Complete Agent-row overrides keyed by strict canonical agent id. Agents without an override use ui.sidebar.agents.rows."
         },
         {
+          "key": "ui.sidebar.compact_rail_leading",
+          "type": "enum",
+          "default": "unset",
+          "description": "What leads each agent row on the collapsed sidebar rail: \"number\", \"none\" or \"agent\" (a two-cell agent mark). Unset follows compact_rail_numbers. Vimeflow only.",
+          "values": [
+            "number",
+            "none",
+            "agent"
+          ]
+        },
+        {
+          "key": "ui.sidebar.compact_rail_marks",
+          "type": "table of strings",
+          "default": "{}",
+          "description": "Two-cell marks keyed by agent name, used when compact_rail_leading is \"agent\". Agents without an entry use a built-in mark. Vimeflow only."
+        },
+        {
+          "key": "ui.sidebar.compact_rail_numbers",
+          "type": "boolean",
+          "default": "true",
+          "description": "Show workspace and agent positions on the collapsed sidebar rail. When false, the status dot is centered. Vimeflow only."
+        },
+        {
           "key": "ui.sidebar.spaces.row_gap",
           "type": "integer",
           "default": "0",
