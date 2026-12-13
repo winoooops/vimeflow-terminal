@@ -68,8 +68,11 @@ old modules cannot be merged and are rebuilt instead, on the staging branch
 1. Merge `v0.9.5` into `port/v0.9` (this also covers v0.9.0). The tree starts
    from `main` at `cd1f4c5b`, which is v0.9.5 with the fork's naming, hook,
    watcher and update changes and passed fork CI. Stale v0.9.0 files that
-   v0.9.5 deleted are dropped. The fork feature modules are left out until
-   they are ported.
+   v0.9.5 deleted are dropped. The fork feature sources that `main` carries
+   (`src/title_sync/`, `src/agent_cards*`, `src/input/trace.rs`,
+   `src/app/title_sync.rs`, `src/app/pane_label.rs`,
+   `src/server/headless/embedded_watcher.rs`) stay in the tree but are not
+   registered in the module tree, so they are not compiled until ported.
 2. Port one feature per PR into `port/v0.9`: title sync, Agents sidebar cards,
    compact-rail agent marks and numbers, trace navigation, and the tab island.
 3. Merge `port/v0.9` into `dev` with a merge commit once every feature is back
