@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -51,7 +50,7 @@ pub(crate) fn startup(role: &'static str) {
         subsystem = role,
         outcome = "started",
         pid = std::process::id(),
-        "herdr starting"
+        "vimeflow starting"
     );
 }
 
@@ -61,7 +60,7 @@ pub(crate) fn shutdown(role: &'static str) {
         subsystem = role,
         outcome = "completed",
         pid = std::process::id(),
-        "herdr exiting"
+        "vimeflow exiting"
     );
 }
 
@@ -261,19 +260,6 @@ pub(crate) fn workspace_renamed(workspace_id: &str) {
     );
 }
 
-#[cfg(test)]
-pub(crate) fn tab_created(workspace_id: &str, tab_id: &str, root_pane_id: u32) {
-    tracing::info!(
-        event = "tab.create",
-        subsystem = "tab",
-        outcome = "ok",
-        workspace_id,
-        tab_id,
-        pane_id = root_pane_id,
-        "tab created"
-    );
-}
-
 pub(crate) fn tab_focused(workspace_id: &str, tab_id: &str) {
     tracing::info!(
         event = "tab.focus",
@@ -387,18 +373,6 @@ pub(crate) fn update_available(version: &str) {
         outcome = "ok",
         version,
         "update available"
-    );
-}
-
-pub(crate) fn config_write_failed(path: &Path, context: &str, err: &str) {
-    tracing::warn!(
-        event = "config.write",
-        subsystem = "config",
-        outcome = "error",
-        path = %path.display(),
-        context,
-        err,
-        "failed to write config"
     );
 }
 

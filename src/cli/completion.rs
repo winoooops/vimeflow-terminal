@@ -1,4 +1,3 @@
-// Modified from herdr by the vimeflow project — see FORK.md
 use std::io::Write;
 
 use clap_complete::{generate, Shell};
