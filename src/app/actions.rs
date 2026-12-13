@@ -1670,6 +1670,7 @@ impl AppState {
             AppEvent::WorktreeReadFinished(_) => Vec::new(),
             AppEvent::TabBarCommandFinished { .. } => Vec::new(),
             AppEvent::PluginCommandFinished { .. } => Vec::new(),
+            AppEvent::TitleSyncResolved { .. } => Vec::new(),
         }
     }
 
@@ -1746,8 +1747,17 @@ impl AppState {
             self.pending_agent_notifications.remove(&pane_id);
             self.workspaces[ws_idx].pane_state_mut(pane_id)?.seen = true;
         }
+        // Keep the session mutation hook before the effective-state early return:
+        // session-reference-only changes still change the durable title lookup key.
         if mutation.session_ref_changed || managed_changed || agent_name_changed {
             self.mark_session_dirty();
+        }
+        if mutation.effective_state_change.is_some()
+            || mutation.agent_released
+            || managed_changed
+            || agent_name_changed
+        {
+            self.mark_title_sync_dirty();
         }
         let agent_released = mutation.agent_released;
         let change = mutation.effective_state_change.or(unchanged_change)?;

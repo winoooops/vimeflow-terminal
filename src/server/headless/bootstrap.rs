@@ -75,6 +75,7 @@ pub fn run_server() -> io::Result<()> {
             Some(api_tx.clone()),
             Some(_api_server),
             server_stop,
+            super::ForkServices::from_config(&loaded_config.config),
         ) {
             Ok(server) => server,
             Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
@@ -186,6 +187,7 @@ fn run_handoff_import_server(socket_path: &Path, token: &str) -> io::Result<()> 
             Some(api_tx.clone()),
             Some(api_server),
             server_stop,
+            super::ForkServices::from_config(&loaded_config.config),
         )?;
         // Carried across before any client attaches, so the first title sent is
         // the override rather than the configured one it replaced.

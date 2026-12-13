@@ -208,6 +208,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "the fake herdr and daemon sockets live under /tmp; Unix only"
+    )]
     fn normal_and_handoff_paths_start_and_stop() {
         let temporary = temporary_root("watcher-paths");
         let _fake = FakeHerdr::start(&temporary);
@@ -229,6 +233,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "the fake herdr and daemon sockets live under /tmp; Unix only"
+    )]
     fn superseded_daemon_is_observed_once_without_restart() {
         let temporary = temporary_root("watcher-supersede");
         let _fake = FakeHerdr::start(&temporary);
