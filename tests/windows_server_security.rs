@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 #![cfg(windows)]
 
 use std::io;

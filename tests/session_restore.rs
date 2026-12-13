@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Session restore must not wait for optional repository metadata.
 #![cfg(unix)]
 

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 use crate::raw_input::RawInputEvent;
 use crossterm::event::{MouseButton, MouseEventKind};

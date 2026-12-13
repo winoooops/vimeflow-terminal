@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Pure state mutations on AppState.
 //! These don't need channels, async, or PTY runtime.
 

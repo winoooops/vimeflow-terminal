@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 mod context;
 mod env;
 mod manifest;

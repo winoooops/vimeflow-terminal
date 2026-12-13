@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::cell::Cell;
 use std::io;
 use std::path::Path;

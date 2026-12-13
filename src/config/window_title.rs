@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 /// Maximum characters in a rendered outer terminal window title.
 pub(crate) const MAX_WINDOW_TITLE_CHARS: usize = 200;
 

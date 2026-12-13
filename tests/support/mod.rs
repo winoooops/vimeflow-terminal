@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};

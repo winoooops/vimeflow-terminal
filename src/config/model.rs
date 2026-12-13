@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::{collections::BTreeSet, num::NonZeroU64, num::NonZeroUsize};
 
 use crossterm::event::KeyModifiers;

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Remote-host side of the SSH stdio bridge.
 
 use std::io;

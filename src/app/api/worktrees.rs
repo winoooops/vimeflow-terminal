@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::path::{Path, PathBuf};
 
 use crate::api::schema::{

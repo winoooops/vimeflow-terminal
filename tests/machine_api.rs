@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 #![cfg(all(unix, not(target_os = "macos")))]
 
 use std::fs;

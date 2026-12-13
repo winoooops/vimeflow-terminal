@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 use std::ffi::OsString;
 use std::sync::{Mutex, OnceLock};

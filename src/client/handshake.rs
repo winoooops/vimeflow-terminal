@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::io;
 #[cfg(unix)]
 use std::io::IsTerminal as _;

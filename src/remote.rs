@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 mod args;
 mod attach;
 mod host;

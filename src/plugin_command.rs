@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};

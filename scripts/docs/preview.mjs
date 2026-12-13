@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 import { access, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Application orchestration.
 //!
 //! - `state.rs` — AppState, Mode, and pure data structs

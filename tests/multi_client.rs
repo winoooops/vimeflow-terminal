@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Gate B integration tests for the ClientShell protocol.
 
 #![cfg(unix)]
