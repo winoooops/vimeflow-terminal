@@ -474,6 +474,12 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 
 # Polling interval in milliseconds for agents that do not emit lifecycle events.
 # interval_ms = 1000
+
+# Collapsed sidebar rail (fork-only keys in [ui.sidebar]):
+# compact_rail_numbers = true      # show workspace and agent positions
+# compact_rail_leading = "number"  # "number", "none" or "agent"; unset follows compact_rail_numbers
+# [ui.sidebar.compact_rail_marks]  # two-cell marks for compact_rail_leading = "agent"
+# claude = "Cl"
 "##;
 
 const SKILL: &str =
@@ -880,7 +886,14 @@ mod tests {
     /// The fork's own settings are useless if a user cannot discover them.
     #[test]
     fn default_config_documents_every_fork_setting() {
-        for key in ["[agent_watcher]", "[title_sync]", "# interval_ms = "] {
+        for key in [
+            "[agent_watcher]",
+            "[title_sync]",
+            "# interval_ms = ",
+            "# compact_rail_numbers = ",
+            "# compact_rail_leading = ",
+            "compact_rail_marks",
+        ] {
             assert!(
                 DEFAULT_CONFIG.contains(key),
                 "default config never mentions {key}"

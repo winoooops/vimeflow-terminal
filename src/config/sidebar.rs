@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 mod rules;
 
 pub use rules::SidebarTokenRule;
@@ -475,16 +476,86 @@ impl Default for SpacesSidebarConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+/// What leads each agent row on the collapsed sidebar rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CompactRailLeadingConfig {
+    Number,
+    None,
+    Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SidebarConfig {
+    /// Show workspace and agent positions on the collapsed rail.
+    pub compact_rail_numbers: bool,
+    /// Leading glyph for agent rows; unset follows `compact_rail_numbers`.
+    pub compact_rail_leading: Option<CompactRailLeadingConfig>,
+    /// Per-agent two-cell marks used when `compact_rail_leading = "agent"`.
+    pub compact_rail_marks: BTreeMap<String, String>,
     pub agents: AgentsSidebarConfig,
     pub spaces: SpacesSidebarConfig,
+}
+
+impl Default for SidebarConfig {
+    fn default() -> Self {
+        Self {
+            compact_rail_numbers: true,
+            compact_rail_leading: None,
+            compact_rail_marks: BTreeMap::new(),
+            agents: AgentsSidebarConfig::default(),
+            spaces: SpacesSidebarConfig::default(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_rail_defaults_show_numbers_and_inherit_leading() {
+        let config = SidebarConfig::default();
+        assert!(config.compact_rail_numbers);
+        assert_eq!(config.compact_rail_leading, None);
+        assert!(config.compact_rail_marks.is_empty());
+    }
+
+    #[test]
+    fn compact_rail_agent_settings_parse() {
+        let config: crate::config::Config = toml::from_str(
+            r#"
+[ui.sidebar]
+compact_rail_numbers = false
+compact_rail_leading = "agent"
+
+[ui.sidebar.compact_rail_marks]
+claude = "Cl"
+codex = "CX"
+"#,
+        )
+        .expect("valid compact rail agent settings");
+
+        assert!(!config.ui.sidebar.compact_rail_numbers);
+        assert_eq!(
+            config.ui.sidebar.compact_rail_leading,
+            Some(CompactRailLeadingConfig::Agent)
+        );
+        assert_eq!(config.ui.sidebar.compact_rail_marks.len(), 2);
+        assert_eq!(config.ui.sidebar.compact_rail_marks["claude"], "Cl");
+        assert_eq!(config.ui.sidebar.compact_rail_marks["codex"], "CX");
+    }
+
+    #[test]
+    fn compact_rail_leading_rejects_unknown_values() {
+        assert!(toml::from_str::<crate::config::Config>(
+            "[ui.sidebar]
+compact_rail_leading = \"icon\"
+"
+        )
+        .is_err());
+    }
 
     #[test]
     fn defaults_match_the_compact_agent_and_existing_space_layouts() {
