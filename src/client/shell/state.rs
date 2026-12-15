@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 pub(super) const MIN_TAB_WIDTH: u16 = 8;
@@ -24,6 +25,9 @@ pub(crate) struct ClientShellConfig {
     pub(super) spaces: SpacesSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,
+    pub(super) compact_rail_numbers: bool,
+    pub(super) compact_rail_leading: Option<crate::config::CompactRailLeadingConfig>,
+    pub(super) compact_rail_marks: std::collections::BTreeMap<String, String>,
     pub(super) status_indicators: crate::config::StatusIndicatorStyle,
     pub(super) sound_enabled: bool,
     pub(super) toast_delivery: crate::config::ToastDelivery,

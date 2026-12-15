@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 use ratatui::{
     text::Line,
@@ -44,6 +45,134 @@ pub(in crate::client::shell) fn collapsed_sidebar_sections(
     )
 }
 
+/// What leads a collapsed-rail row before its status dot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::client::shell) enum RailLeading {
+    /// A one-based position, padded to two cells so two-digit positions keep
+    /// their status dot inside the 3-cell rail (upstream #2239).
+    Number(usize),
+    /// A two-cell agent mark.
+    Glyph(String),
+    /// No leading cells; the status dot is centered.
+    None,
+}
+
+/// Default two-cell mark for each agent on the collapsed rail.
+pub(in crate::client::shell) fn compact_rail_agent_mark(
+    agent: crate::detect::Agent,
+) -> &'static str {
+    use crate::detect::Agent;
+
+    match agent {
+        Agent::Pi => "Pi",
+        Agent::Claude => "Cl",
+        Agent::Codex => "Cx",
+        Agent::Gemini => "Ge",
+        Agent::Cursor => "Cu",
+        Agent::Devin => "De",
+        Agent::Antigravity => "Ag",
+        Agent::Cline => "Cn",
+        Agent::Omp => "Om",
+        Agent::Mastracode => "Ms",
+        Agent::OpenCode => "Oc",
+        Agent::GithubCopilot => "Gh",
+        Agent::Kimi => "Ki",
+        Agent::Kiro => "Kr",
+        Agent::Droid => "Dr",
+        Agent::Amp => "Am",
+        Agent::Grok => "Gr",
+        Agent::Hermes => "He",
+        Agent::Kilo => "Kl",
+        Agent::Qodercli => "Qo",
+        Agent::Qwen => "Qw",
+        Agent::Letta => "Lt",
+        Agent::Maki => "Ma",
+        Agent::Muse => "Mu",
+    }
+}
+
+/// Resolves the leading cells for a collapsed-rail agent row.
+///
+/// An unset `compact_rail_leading` follows `compact_rail_numbers`.
+pub(in crate::client::shell) fn compact_rail_agent_leading(
+    config: &ClientShellConfig,
+    position: usize,
+    agent: Option<crate::detect::Agent>,
+) -> RailLeading {
+    use crate::config::CompactRailLeadingConfig as Leading;
+
+    match (config.compact_rail_leading, config.compact_rail_numbers) {
+        (Some(Leading::Number), _) | (None, true) => RailLeading::Number(position),
+        (Some(Leading::Agent), _) => RailLeading::Glyph(agent.map_or_else(
+            || "  ".to_string(),
+            |agent| {
+                config
+                    .compact_rail_marks
+                    .get(crate::detect::agent_label(agent))
+                    .cloned()
+                    .unwrap_or_else(|| compact_rail_agent_mark(agent).to_string())
+            },
+        )),
+        (Some(Leading::None), _) | (None, false) => RailLeading::None,
+    }
+}
+
+fn render_compact_rail_row(
+    buffer: &mut Buffer,
+    rect: Rect,
+    leading: RailLeading,
+    leading_style: Style,
+    dot: &str,
+    dot_style: Style,
+) {
+    if rect.is_empty() {
+        return;
+    }
+    match leading {
+        RailLeading::Number(value) => {
+            put_text(
+                buffer,
+                rect.x,
+                rect.y,
+                rect.width.min(2),
+                &format!("{value:<2}"),
+                leading_style,
+            );
+            put_text(
+                buffer,
+                rect.x.saturating_add(2),
+                rect.y,
+                rect.width.saturating_sub(2),
+                dot,
+                dot_style,
+            );
+        }
+        RailLeading::Glyph(text) => {
+            let width = unicode_width::UnicodeWidthStr::width(text.as_str()).min(2) as u16;
+            put_text(
+                buffer,
+                rect.x,
+                rect.y,
+                rect.width.min(2),
+                &text,
+                leading_style,
+            );
+            put_text(
+                buffer,
+                rect.x.saturating_add(width.max(2)),
+                rect.y,
+                rect.width.saturating_sub(width.max(2)),
+                dot,
+                dot_style,
+            );
+        }
+        RailLeading::None => {
+            let dot_x = rect.x + rect.width.saturating_sub(1) / 2;
+            put_text(buffer, dot_x, rect.y, 1, dot, dot_style);
+        }
+    }
+}
+
 pub(crate) fn render_collapsed_sidebar(
     buffer: &mut Buffer,
     area: Rect,
@@ -84,20 +213,17 @@ pub(crate) fn render_collapsed_sidebar(
         } else {
             Style::default().fg(palette.overlay0)
         };
-        put_text(
-            buffer,
-            rect.x,
-            rect.y,
-            rect.width.min(2),
-            &format!("{:<2}", index + 1),
-            number_style,
-        );
         let status = workspace.agent_status;
-        put_text(
+        let leading = if config.compact_rail_numbers {
+            RailLeading::Number(index + 1)
+        } else {
+            RailLeading::None
+        };
+        render_compact_rail_row(
             buffer,
-            rect.x.saturating_add(2),
-            rect.y,
-            rect.width.saturating_sub(2),
+            rect,
+            leading,
+            number_style,
             status_icon(status, config.status_indicators),
             Style::default().fg(status_color(status, palette)),
         );
@@ -148,23 +274,24 @@ pub(crate) fn render_collapsed_sidebar(
         if agent.focused {
             buffer.set_style(rect, Style::default().bg(palette.active_row_bg));
         }
-        put_text(
-            buffer,
-            rect.x,
-            rect.y,
-            rect.width.min(2),
-            &format!("{:<2}", index + 1),
-            Style::default().fg(if agent.focused {
-                palette.text
-            } else {
-                palette.overlay0
-            }),
+        let position_style = if agent.focused {
+            Style::default().fg(palette.text).bg(palette.active_row_bg)
+        } else {
+            Style::default().fg(palette.overlay0)
+        };
+        let leading = compact_rail_agent_leading(
+            config,
+            index + 1,
+            agent
+                .agent
+                .as_deref()
+                .and_then(crate::detect::parse_agent_label),
         );
-        put_text(
+        render_compact_rail_row(
             buffer,
-            rect.x.saturating_add(2),
-            rect.y,
-            rect.width.saturating_sub(2),
+            rect,
+            leading,
+            position_style,
             status_icon(agent.agent_status, config.status_indicators),
             Style::default().fg(status_color(agent.agent_status, palette)),
         );

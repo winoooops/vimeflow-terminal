@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 pub(super) fn merged_config_diagnostic(
@@ -124,6 +125,9 @@ impl ClientShellConfig {
             spaces: config.ui.sidebar.spaces.clone(),
             agents: config.ui.sidebar.agents.clone(),
             agent_panel_sort: config.ui.agent_panel_sort,
+            compact_rail_numbers: config.ui.sidebar.compact_rail_numbers,
+            compact_rail_leading: config.ui.sidebar.compact_rail_leading,
+            compact_rail_marks: config.ui.sidebar.compact_rail_marks.clone(),
             status_indicators: config.ui.status_indicators,
             sound_enabled: config.ui.sound.enabled,
             toast_delivery: config.ui.toast.delivery,
@@ -351,6 +355,9 @@ impl ClientShellConfig {
                 self.spaces = ui.sidebar.spaces.clone();
                 self.agents = ui.sidebar.agents.clone();
                 self.agent_panel_sort = ui.agent_panel_sort;
+                self.compact_rail_numbers = ui.sidebar.compact_rail_numbers;
+                self.compact_rail_leading = ui.sidebar.compact_rail_leading;
+                self.compact_rail_marks = ui.sidebar.compact_rail_marks.clone();
                 self.status_indicators = ui.status_indicators;
                 self.sound_enabled = ui.sound.enabled;
                 self.toast_delivery = ui.toast.delivery;
