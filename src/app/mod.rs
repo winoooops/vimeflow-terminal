@@ -20,6 +20,7 @@ mod creation;
 mod custom_commands;
 mod git_refresh;
 mod ids;
+mod pane_label;
 mod popup;
 mod runtime;
 mod session;
@@ -28,6 +29,7 @@ mod tab_bar_status;
 mod terminal_targets;
 mod terminal_titles;
 mod theme_sync;
+mod title_sync;
 mod window_title;
 mod worktrees;
 
@@ -575,6 +577,7 @@ impl App {
             host_terminal_theme: crate::terminal_theme::TerminalTheme::default(),
             host_cell_size: crate::kitty_graphics::HostCellSize::default(),
             session_dirty: false,
+            title_sync_generation: 0,
             terminal_runtime_shutdowns: Vec::new(),
         };
 

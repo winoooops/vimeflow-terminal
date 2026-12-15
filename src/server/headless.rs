@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 //! Headless server mode — runs the herdr event loop without a real terminal.
 //!
 //! The server:
@@ -76,6 +77,7 @@ use crate::server::terminal_attach::paste_payload_for_runtime;
 
 mod bootstrap;
 mod client_views;
+mod embedded_watcher;
 mod endpoint_requests;
 mod lifecycle;
 mod native_graphics;
@@ -260,6 +262,26 @@ pub struct HeadlessServer {
     server_event_rx: mpsc::Receiver<ServerEvent>,
     /// Sender for server events (cloned for each client thread).
     server_event_tx: mpsc::Sender<ServerEvent>,
+    agent_watcher: embedded_watcher::EmbeddedWatcher,
+    title_sync: crate::title_sync::TitleSyncEngine,
+}
+
+/// Fork-only server services, read from config at startup.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ForkServices {
+    pub(crate) agent_watcher_enabled: bool,
+    pub(crate) title_sync_enabled: bool,
+    pub(crate) title_sync_interval: Duration,
+}
+
+impl ForkServices {
+    pub(crate) fn from_config(config: &crate::config::Config) -> Self {
+        Self {
+            agent_watcher_enabled: config.agent_watcher.enabled,
+            title_sync_enabled: config.title_sync.enabled,
+            title_sync_interval: Duration::from_millis(config.title_sync.interval_ms.get()),
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -323,8 +345,20 @@ impl HeadlessServer {
         api_tx: Option<api::ApiRequestSender>,
         api_server: Option<api::ServerHandle>,
         server_stop: ServerStop,
+        fork_services: ForkServices,
     ) -> io::Result<Self> {
         let should_quit = server_stop.flag().clone();
+        for warning in crate::cli::watcher::coexistence_warnings(
+            fork_services.agent_watcher_enabled,
+            fork_services.title_sync_enabled,
+            app.state
+                .installed_plugins
+                .values()
+                .filter(|plugin| plugin.enabled)
+                .map(|plugin| plugin.plugin_id.as_str()),
+        ) {
+            warn!("{warning}");
+        }
         let client_path = client_socket_path();
         prepare_socket_path(&client_path)?;
 
@@ -348,6 +382,11 @@ impl HeadlessServer {
             server_config_diagnostic_summaries(config_diagnostics);
         #[cfg(not(unix))]
         let _ = api_tx;
+        let title_sync = crate::title_sync::TitleSyncEngine::start(
+            fork_services.title_sync_enabled,
+            fork_services.title_sync_interval,
+            app.event_tx.clone(),
+        );
         Ok(Self {
             app,
             #[cfg(unix)]
@@ -397,6 +436,10 @@ impl HeadlessServer {
             server_stop,
             server_event_rx,
             server_event_tx,
+            agent_watcher: embedded_watcher::EmbeddedWatcher::start(
+                fork_services.agent_watcher_enabled,
+            ),
+            title_sync,
         })
     }
 
@@ -508,6 +551,8 @@ impl HeadlessServer {
 
             // 6. Handle scheduled tasks.
             let now = Instant::now();
+            self.agent_watcher.poll(now);
+            self.title_sync.poll(&self.app, now);
             if self.handle_scheduled_tasks_headless(now, needs_render) {
                 needs_render = true;
                 needs_full_render = true;

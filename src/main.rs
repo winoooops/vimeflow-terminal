@@ -60,6 +60,7 @@ mod terminal_modes;
 mod terminal_notify;
 mod terminal_theme;
 mod thread_spawn;
+mod title_sync;
 mod ui;
 mod update;
 mod workspace;
@@ -417,7 +418,7 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Allow launching herdr from inside a herdr-managed pane.
 # allow_nested = false
 # Save recent pane screen history across full server restarts.
-pane_history = false
+# pane_history = false
 # While prefix mode is active, temporarily switch the host input source to
 # an ASCII-capable mode so prefix commands register even when an IME is
 # active, then restore the previous input source when prefix mode exits. On
@@ -445,6 +446,34 @@ pane_history = false
 # Maximum scrollback buffer size in bytes retained per pane terminal.
 # Matches Ghostty's default scrollback-limit behavior.
 # scrollback_limit_bytes = 10000000
+
+# ---------------------------------------------------------------------------
+# Fork-only settings
+#
+# Everything below exists in vimeflow and not in upstream herdr. Upstream will
+# warn about these keys if you copy this file back to a herdr install.
+# ---------------------------------------------------------------------------
+
+[agent_watcher]
+# Start the built-in agent watcher with the server. It is what fills the agent
+# cards with model, context, cache, cost and tool traces.
+#
+# Leave this on and keep the standalone herdr-agent-watcher *plugin* disabled.
+# The plugin launches its own daemon at server startup, which supersedes this
+# one; the embedded watcher then exits and does not restart, and every card
+# reads "no telemetry". Disable the plugin with:
+#   vimeflow plugin disable herdr-agent-watcher
+#
+# Startup-only: restart the server after changing this.
+# enabled = true
+
+[title_sync]
+# Derive pane labels automatically from agent state.
+# Startup-only: restart the server after changing this.
+# enabled = true
+
+# Polling interval in milliseconds for agents that do not emit lifecycle events.
+# interval_ms = 1000
 "##;
 
 const SKILL: &str =
@@ -815,6 +844,49 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+
+    /// `--default-config` is documentation users are told to redirect into a
+    /// file, so it has to be valid TOML — a duplicated table header would only
+    /// surface the first time someone actually saved it.
+    #[test]
+    fn default_config_is_valid_toml_and_fully_commented() {
+        let parsed: toml::Value = toml::from_str(DEFAULT_CONFIG)
+            .unwrap_or_else(|err| panic!("--default-config does not parse: {err}"));
+
+        // Every table must be empty: the template documents defaults, so an
+        // active key would silently override one the moment it is saved.
+        fn assert_no_values(value: &toml::Value, path: &str) {
+            match value {
+                toml::Value::Table(table) => {
+                    for (key, nested) in table {
+                        let child = if path.is_empty() {
+                            key.clone()
+                        } else {
+                            format!("{path}.{key}")
+                        };
+                        assert!(
+                            nested.is_table(),
+                            "{child} is set in the default config; it should be commented out"
+                        );
+                        assert_no_values(nested, &child);
+                    }
+                }
+                _ => unreachable!("only tables are reachable from the root"),
+            }
+        }
+        assert_no_values(&parsed, "");
+    }
+
+    /// The fork's own settings are useless if a user cannot discover them.
+    #[test]
+    fn default_config_documents_every_fork_setting() {
+        for key in ["[agent_watcher]", "[title_sync]", "# interval_ms = "] {
+            assert!(
+                DEFAULT_CONFIG.contains(key),
+                "default config never mentions {key}"
+            );
+        }
+    }
     use super::*;
 
     #[test]

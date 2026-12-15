@@ -98,6 +98,7 @@ fn test_headless_server_with_event_hub(event_hub: api::EventHub) -> HeadlessServ
         .expect("spawn client accept thread");
     let server_keybindings = app_keybindings(&app);
     let headless_size = app.state.headless_size;
+    let title_sync = crate::title_sync::TitleSyncEngine::disabled(app.event_tx.clone());
 
     HeadlessServer {
         app,
@@ -140,6 +141,8 @@ fn test_headless_server_with_event_hub(event_hub: api::EventHub) -> HeadlessServ
         server_stop,
         server_event_rx,
         server_event_tx,
+        agent_watcher: super::embedded_watcher::EmbeddedWatcher::disabled(),
+        title_sync,
     }
 }
 

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 impl HeadlessServer {
@@ -322,6 +323,15 @@ impl HeadlessServer {
             (original, proxy_rx)
         });
         match &ev {
+            AppEvent::TitleSyncResolved { .. } => {
+                let AppEvent::TitleSyncResolved { generation, panes } = ev else {
+                    unreachable!("matched title-sync event")
+                };
+                let mutations = self.app.apply_title_sync_results(panes);
+                let changed = !mutations.is_empty();
+                self.title_sync.complete(&self.app, generation, mutations);
+                changed
+            }
             AppEvent::TerminalBell { pane_id, count } => {
                 if !self.send_to_foreground_client(ServerMessage::TerminalBell { count: *count }) {
                     debug!(
