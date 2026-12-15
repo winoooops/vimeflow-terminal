@@ -2,9 +2,9 @@ name: Fork CI
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [main, dev, 'port/**']
   push:
-    branches: [main, dev]
+    branches: [main, dev, 'port/**']
 
 permissions:
   contents: read
@@ -57,39 +57,74 @@ jobs:
         with:
           tool: cargo-nextest
 
-      - name: Install Zig
-        if: runner.os != 'macOS'
-        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: 0.15.2
-          use-cache: ${{ matrix.kind != 'windows' }}
-
-      - name: Restore Homebrew Zig cache
-        if: runner.os == 'macOS'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/Homebrew/downloads
-          key: homebrew-zig-0.15-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: |
-            homebrew-zig-0.15-${{ runner.os }}-
-
-      - name: Install patched Zig on macOS
-        if: runner.os == 'macOS'
+      # taiki-e/install-action aborts on windows-2022 with a bash startup
+      # failure (actions/partner-runner-images#169), so install the pinned
+      # release binaries directly and verify their published digests.
+      - name: Install tools (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
         run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install zig@0.15
-          echo "$(brew --prefix zig@0.15)/bin" >> "$GITHUB_PATH"
-          echo "ZIG_GLOBAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
-          echo "ZIG_LOCAL_CACHE_DIR=$GITHUB_WORKSPACE/.zig-cache" >> "$GITHUB_ENV"
-          "$(brew --prefix zig@0.15)/bin/zig" version
+          $ErrorActionPreference = "Stop"
+          $bin = Join-Path $env:RUNNER_TEMP "fork-ci-tools"
+          New-Item -ItemType Directory -Force -Path $bin | Out-Null
+          $tools = @(
+            @{
+              Url = "https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-x86_64-pc-windows-msvc.zip"
+              Sha256 = "9c5463e2d0974e31bee71346aa5cbf19167de1585a4abc1bae7b3b04604ea9c0"
+            },
+            @{
+              Url = "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-x86_64-pc-windows-msvc.zip"
+              Sha256 = "cc6bf4b6a7ac18e462cd6c9bae67e26921b888249c2988c6acabf3df387ed9d6"
+            }
+          )
+          foreach ($tool in $tools) {
+            $archive = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileName($tool.Url))
+            Invoke-WebRequest -Uri $tool.Url -OutFile $archive -MaximumRetryCount 5 -RetryIntervalSec 5
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+            if ($actual -ne $tool.Sha256) {
+              throw "checksum mismatch for $($tool.Url): expected $($tool.Sha256), got $actual"
+            }
+            Expand-Archive -LiteralPath $archive -DestinationPath $bin -Force
+          }
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $bin "just.exe") --version
+          & (Join-Path $bin "cargo-nextest.exe") nextest --version
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install Zig
+        uses: vercel-labs/setup-zig@83c1594f26b86da8a9a8ddd9b5ee5f3af0f96943 # v1.0.2
+        with:
+          version: 0.16.0
+
+      - name: Stabilize Zig installation path (Unix)
+        if: matrix.kind == 'unix'
+        run: |
+          stable_zig="$RUNNER_TEMP/herdr-zig-0.16.0"
+          mv "$(dirname "$(command -v zig)")" "$stable_zig"
+          echo "$stable_zig" >> "$GITHUB_PATH"
+          echo "ZIG=$stable_zig/zig" >> "$GITHUB_ENV"
+
+      - name: Stabilize Zig installation path (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: |
+          $stable = Join-Path $env:RUNNER_TEMP "herdr-zig-0.16.0"
+          $source = Split-Path (Get-Command zig).Source
+          Move-Item -LiteralPath $source -Destination $stable
+          $stable | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "ZIG=$(Join-Path $stable 'zig.exe')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Restore Zig build cache
-        if: runner.os == 'macOS' || matrix.kind == 'windows'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .zig-cache
-          key: zig-build-v1-${{ runner.os }}-${{ runner.arch }}-0.15.2-${{ github.run_id }}-${{ github.run_attempt }}
+          key: zig-build-v1-${{ runner.os }}-${{ runner.arch }}-0.16.0-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            zig-build-v1-${{ runner.os }}-${{ runner.arch }}-0.15.2-
+            zig-build-v1-${{ runner.os }}-${{ runner.arch }}-0.16.0-
 
       - name: Restore cargo cache
         if: matrix.kind == 'windows'

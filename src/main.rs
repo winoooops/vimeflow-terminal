@@ -1,14 +1,5 @@
 // Modified from herdr by the vimeflow project — see FORK.md
-
 use std::io;
-
-use crossterm::event::{
-    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture,
-};
-#[cfg(not(windows))]
-use crossterm::event::{PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
-use crossterm::execute;
 
 pub(crate) const HERDR_ENV_VAR: &str = "HERDR_ENV";
 pub(crate) const HERDR_ENV_VALUE: &str = "1";
@@ -21,43 +12,8 @@ const NESTED_HERDR_MESSAGES: [&str; 6] = [
     "recursion detected. base case not found. aborting.",
 ];
 
-#[cfg(not(windows))]
-fn push_keyboard_enhancement_flags() -> io::Result<()> {
-    execute!(
-        io::stdout(),
-        PushKeyboardEnhancementFlags(crate::input::ime_compatible_keyboard_enhancement_flags())
-    )
-}
-
-#[cfg(windows)]
-fn push_keyboard_enhancement_flags() -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn pop_keyboard_enhancement_flags() -> io::Result<()> {
-    execute!(io::stdout(), PopKeyboardEnhancementFlags)
-}
-
-#[cfg(windows)]
-fn pop_keyboard_enhancement_flags() -> io::Result<()> {
-    Ok(())
-}
-
-fn set_host_color_scheme_reports(enabled: bool) -> io::Result<()> {
-    use std::io::Write;
-
-    let sequence = if enabled {
-        crate::terminal_theme::HOST_COLOR_SCHEME_REPORT_ENABLE_SEQUENCE
-    } else {
-        crate::terminal_theme::HOST_COLOR_SCHEME_REPORT_DISABLE_SEQUENCE
-    };
-    io::stdout().write_all(sequence.as_bytes())?;
-    io::stdout().flush()
-}
-
-mod agent_cards;
 mod agent_resume;
+mod agent_view_eval;
 mod api;
 mod app;
 mod build_info;
@@ -65,9 +21,10 @@ mod checksum;
 mod cli;
 mod client;
 mod config;
+mod copy_mode;
 mod detect;
 mod events;
-mod ghostty;
+use ghostty_vt as ghostty;
 mod handoff_runtime;
 mod input;
 mod integration;
@@ -78,10 +35,11 @@ mod logging;
 mod metadata_tokens;
 mod noninteractive_process;
 mod pane;
-mod pane_graphics_files;
+use ghostty_vt::pane_graphics_files;
 mod persist;
 mod platform;
 mod plugin_command;
+mod plugin_installations;
 mod plugin_paths;
 mod popup_size;
 mod product_announcements;
@@ -101,26 +59,14 @@ mod terminal_effects;
 mod terminal_modes;
 mod terminal_notify;
 mod terminal_theme;
-mod title_sync;
+mod thread_spawn;
 mod ui;
 mod update;
 mod workspace;
 mod worktree;
 
-fn init_logging() {
-    crate::logging::init_file_logging("herdr.log");
-}
-
-const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
-# Place this file at ~/.config/vimeflow/config.toml
-#
-# vimeflow is a fork of herdr and keeps its own configuration directory, so an
-# installed herdr is unaffected by anything here. Nothing is inherited from it
-# either: vimeflow starts from a clean config.
-#
-# Every setting below is commented out and shows its default. Uncomment only
-# what you want to change; anything left commented keeps the built-in default,
-# which is also what you get with no config file at all.
+const DEFAULT_CONFIG: &str = r##"# herdr configuration
+# Place this file at ~/.config/herdr/config.toml
 
 # Show first-run notification setup on startup.
 # Missing also shows onboarding; set false after you've chosen.
@@ -149,6 +95,15 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # red = "#ff6188"
 # green = "#a6e3a1"
 
+# Layer appearance-specific overrides on top when auto_switch is enabled.
+# [theme.custom.light]
+# panel_bg = "#eff1f5"
+# text = "#4c4f69"
+#
+# [theme.custom.dark]
+# panel_bg = "#1e1e2e"
+# text = "#cdd6f4"
+
 [terminal]
 # Executable used for new interactive panes.
 # Empty means $SHELL, then /bin/sh.
@@ -163,8 +118,11 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # "current" for Herdr's process directory, or a fixed path such as "~/Projects".
 # new_cwd = "follow"
 
+# Render pane images in Kitty graphics-compatible outer terminals.
+# kitty_graphics = true
+
 [update]
-# Update channel used by background version checks and `herdr update`.
+# Update channel used by background version checks and `vimeflow update`.
 # Stable builds default to "stable". Windows preview builds default to "preview"
 # so existing preview installs stay there until explicitly switched.
 # channel = "stable"
@@ -217,6 +175,7 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # close_tab = "prefix+shift+x"
 # rename_pane = "prefix+shift+p"
 # edit_scrollback = "prefix+e"
+# clear_pane = ""                  # unbound; e.g. "prefix+ctrl+k"
 # focus_pane_left = "prefix+h"
 # focus_pane_down = "prefix+j"
 # focus_pane_up = "prefix+k"
@@ -234,20 +193,6 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # resize_pane_up = ""     # optional, e.g. "ctrl+shift+alt+up"
 # resize_pane_right = ""  # optional, e.g. "ctrl+shift+alt+right"
 # toggle_sidebar = "prefix+b"
-
-# Fork-only. Move keyboard focus into the agents sidebar. Two zones:
-#   cards   j/k move the cursor, l descends into traces,
-#           enter focuses that pane and leaves, h/esc leaves
-#   traces  j/k move the selection, o/enter opens the detail panel,
-#           h returns to cards, esc leaves
-#   panel   j/k scroll, esc closes and keeps your place
-# Moving the card cursor deliberately does not change pane focus; only enter
-# commits, so walking the list never throws the main view around. The mode bar
-# shows which zone you are in.
-# focus_agents = "prefix+a"
-
-# Fork-only. Toggle the island notification panel when records exist.
-# island_panel_toggle = "prefix+i"
 
 # Navigate-mode movement. These local shortcuts win while navigate mode is open.
 # They are independent from focus_pane_*. Do not include prefix+, esc, enter, tab, or 1..9 here.
@@ -281,6 +226,9 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # Size of the virtual terminal used when no client is attached.
 # Attached clients always use their own terminal size.
 [server]
+# Windows only: allow ordinary same-account clients to control an elevated server.
+# Requires a server restart.
+# allow_unelevated_clients = false
 # headless_cols = 120
 # headless_rows = 40
 
@@ -296,22 +244,6 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 
 # Maximum sidebar width when expanded (columns)
 # sidebar_max_width = 36
-#
-# Fork-only note: the agents sidebar draws herdr-agent-watcher's cards, whose
-# layout needs at least 34 columns, and vimeflow holds back 2 more so the
-# right-hand state glyph is not clipped. At the default maximum of 36 the cards
-# fit exactly; a narrower sidebar will start to clip them.
-
-# Fork-only. Agents sidebar renderer: "cards" draws the watcher's agent cards,
-# "legacy" the original text rows, "compact" the narrow status rail.
-# agents_view = "cards"
-
-# Fork-only. Hide idle agents, showing a "+N idle hidden" count instead.
-# agents_hide_idle = false
-
-# Fork-only. Sidebar ordering: "spaces" groups by workspace, "priority"
-# surfaces the agents that need attention first.
-# agent_panel_sort = "spaces"
 
 # Start with the sidebar collapsed. Changes take effect on the next launch.
 # sidebar_start_collapsed = false
@@ -361,7 +293,10 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # prompt_new_workspace_name = false
 
 # Draw borders around split panes.
-# pane_borders = true
+# "auto" draws them only for split panes, "always" also frames a lone pane
+# (only while pane_outer_borders is enabled), "off" disables them.
+# Legacy booleans still parse: true = "auto", false = "off".
+# pane_borders = "auto"
 
 # Draw borders along the outside edge of the pane area.
 # Disable for tmux-style internal splitters without an outside frame.
@@ -406,18 +341,22 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # distinct static glyphs for blocked, working, done, idle, and unknown states.
 # status_indicators = "dots"
 
-# Expanded agent rows. Built-ins are state_icon, state_text, workspace, tab, pane, agent,
-# terminal_title, and terminal_title_stripped.
+# Accent color for highlights, borders, and navigation UI.
+# Accepts: hex (#89b4fa), named colors (cyan, blue, magenta), or rgb(r,g,b)
+# accent = "cyan"
+
+# Expanded agent rows. Built-ins are state_icon, state_text, machine, workspace, tab,
+# pane, agent, terminal_title, and terminal_title_stripped.
 # Custom values reported through pane metadata use a $name token.
 # A token occurrence may be styled with { token = "workspace", fg = "#89b4fa", bold = true, dim = false }.
 # Omitted style fields preserve the contextual default.
 # [ui.sidebar.agents]
 # Blank rows between agent entries. Set to 1 to restore the previous spacing.
 # row_gap = 0
-# rows = [["state_icon", "workspace", "tab"], ["agent"]]
+# rows = [["state_icon", "machine", "workspace", "tab"], ["agent"]]
 # Optional canonical agent IDs replace the default rows for matching agents.
 # [ui.sidebar.agents.rows_by_agent]
-# claude = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
+# claude = [["state_icon", "machine", "workspace", "tab"], ["terminal_title_stripped"], ["agent"]]
 
 # Expanded space rows. Built-ins are state_icon, state_text, workspace, branch, and git_status.
 # Custom values reported through workspace metadata use a $name token, for example $jj_status.
@@ -426,10 +365,6 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # Blank rows between space entries. Set to 1 to restore the previous spacing.
 # row_gap = 0
 # rows = [["state_icon", "workspace"], ["branch", "git_status"]]
-
-# Accent color for highlights, borders, and navigation UI.
-# Accepts: hex (#89b4fa), named colors (cyan, blue, magenta), or rgb(r,g,b)
-# accent = "cyan"
 
 # Background notification popup delivery
 [ui.toast]
@@ -464,9 +399,11 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # Resume supported AI-agent panes into their native conversation sessions after
 # a Herdr server restart. Requires official integrations that report session refs.
 # resume_agents_on_restore = true
+# Milliseconds between automatic agent restores; 0 starts them without spacing.
+# startup_per_agent_delay_ms = 100
 
 [remote]
-# Whether herdr manages the ssh config used for `herdr --remote`.
+# Whether herdr manages the ssh config used for `vimeflow --remote`.
 # When true (default), herdr runs remote ssh through a generated config that
 # includes your ~/.ssh/config first and adds ServerAliveInterval/
 # ServerAliveCountMax as fallbacks (so any keepalive values you set yourself
@@ -479,11 +416,8 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 [experimental]
 # Allow launching herdr from inside a herdr-managed pane.
 # allow_nested = false
-# Experimental local Kitty graphics rendering for attached clients.
-# Requires a Kitty graphics-compatible outer terminal.
-# kitty_graphics = false
 # Save recent pane screen history across full server restarts.
-# pane_history = false
+pane_history = false
 # While prefix mode is active, temporarily switch the host input source to
 # an ASCII-capable mode so prefix commands register even when an IME is
 # active, then restore the previous input source when prefix mode exits. On
@@ -501,7 +435,7 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # If the list contains no valid names, the reveal does not apply.
 # Accepted: pi, claude, codex, gemini, cursor, devin, cline, opencode,
 # copilot, kimi, kiro, droid, amp, grok, hermes, kilo, qodercli, qoder, qwen,
-# qwen-code, maki.
+# qwen-code, letta, letta-code, maki.
 # cjk_ime_agents = []
 # Cursor shape rendered when reveal_hidden_cursor_for_cjk_ime is true.
 # Values: block, steady_block (default), underline, steady_underline, bar, steady_bar.
@@ -511,53 +445,6 @@ const DEFAULT_CONFIG: &str = r##"# vimeflow configuration
 # Maximum scrollback buffer size in bytes retained per pane terminal.
 # Matches Ghostty's default scrollback-limit behavior.
 # scrollback_limit_bytes = 10000000
-
-# ---------------------------------------------------------------------------
-# Fork-only settings
-#
-# Everything below exists in vimeflow and not in upstream herdr. Upstream will
-# warn about these keys if you copy this file back to a herdr install.
-# ---------------------------------------------------------------------------
-
-[agent_watcher]
-# Start the built-in agent watcher with the server. It is what fills the agent
-# cards with model, context, cache, cost and tool traces.
-#
-# Leave this on and keep the standalone herdr-agent-watcher *plugin* disabled.
-# The plugin launches its own daemon at server startup, which supersedes this
-# one; the embedded watcher then exits and does not restart, and every card
-# reads "no telemetry". Disable the plugin with:
-#   vimeflow plugin disable herdr-agent-watcher
-#
-# Startup-only: restart the server after changing this.
-# enabled = true
-
-[title_sync]
-# Derive pane labels automatically from agent state.
-# Startup-only: restart the server after changing this.
-# enabled = true
-
-# Polling interval in milliseconds for agents that do not emit lifecycle events.
-# interval_ms = 1000
-
-[ui.island]
-# The dynamic island in the tab bar: active pane titles, tab switching motion,
-# and notification records for background agents.
-
-# What happens when a background agent finishes or becomes blocked.
-# "toast" shows an arrival toast; "silent" records it without interrupting.
-# arrivals = "toast"
-
-# Glyph shown with the unread count once records exist. Must occupy one or two
-# display cells. The emoji default needs no Nerd Font; "!" restores ASCII.
-# bell = "🔔"
-
-[ui.sidebar]
-# Show pane numbers on the compact rail.
-# compact_rail_numbers = true
-
-# Leading glyph for compact rail rows: "inherit" follows the agent's mark.
-# compact_rail_leading = "inherit"
 "##;
 
 const SKILL: &str =
@@ -605,6 +492,23 @@ where
         .collect()
 }
 
+fn finish_cli(outcome: io::Result<cli::CommandOutcome>) -> io::Result<()> {
+    match outcome {
+        Ok(cli::CommandOutcome::Handled(code)) => std::process::exit(code),
+        Ok(cli::CommandOutcome::NotCli) => Ok(()),
+        Err(err) if cli::protocol_mismatch_was_reported(&err) => std::process::exit(1),
+        Err(err) if cli::server_not_running_was_reported(&err) => {
+            if let Some(response) = cli::server_not_running_reported_response(&err) {
+                if let Ok(json) = serde_json::to_string(response) {
+                    eprintln!("{json}");
+                }
+            }
+            std::process::exit(1);
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn main() -> io::Result<()> {
     let raw_args: Vec<String> = match args_as_utf8(std::env::args_os()) {
         Ok(args) => args,
@@ -614,6 +518,13 @@ fn main() -> io::Result<()> {
             std::process::exit(2);
         }
     };
+    #[cfg(windows)]
+    if let Some(result) = platform::maybe_activate_desktop_notification(&raw_args) {
+        return result;
+    }
+    if let Some(outcome) = cli::maybe_run_machine(&raw_args) {
+        return finish_cli(outcome);
+    }
     let args = match session::configure_from_args(&raw_args) {
         Ok(args) => args,
         Err(err) => {
@@ -645,24 +556,15 @@ fn main() -> io::Result<()> {
         std::process::exit(2);
     }
 
-    match cli::maybe_run(&args) {
-        Ok(cli::CommandOutcome::Handled(code)) => std::process::exit(code),
-        Ok(cli::CommandOutcome::NotCli) => {}
-        Err(err) if cli::protocol_mismatch_was_reported(&err) => std::process::exit(1),
-        Err(err) if cli::server_not_running_was_reported(&err) => {
-            if let Some(response) = cli::server_not_running_reported_response(&err) {
-                if let Ok(json) = serde_json::to_string(response) {
-                    eprintln!("{json}");
-                }
-            }
-            std::process::exit(1);
-        }
-        Err(err) => return Err(err),
+    finish_cli(cli::maybe_run(&args))?;
+
+    if args.get(1).map(String::as_str) == Some("remote-api-bridge") {
+        return remote::run_remote_api_bridge(&args[2..]);
     }
 
     // Subcommands and flags (no TUI, no logging needed)
     if args.get(1).map(|s| s.as_str()) == Some("remote-client-bridge") {
-        return remote::run_remote_client_bridge();
+        return remote::run_remote_client_bridge(&args[2..]);
     }
 
     if args.get(1).map(|s| s.as_str()) == Some("server") {
@@ -704,15 +606,17 @@ fn main() -> io::Result<()> {
 
     if args.iter().any(|a| a == "--help" || a == "-h") {
         platform::begin_cli_output();
-        println!("vimeflow — terminal workspace manager for AI coding agents (herdr fork)");
+        println!("vimeflow — terminal workspace manager for AI coding agents");
         println!();
         println!("Usage: vimeflow [options]");
         println!("       vimeflow --session <name> [options]");
+        println!("       vimeflow --machine <label-or-id> <command>");
         println!("       vimeflow --remote <ssh-target> [--session <name>]");
         println!("       vimeflow session attach <name>");
         println!("       vimeflow completion zsh");
         println!("       vimeflow update [--handoff]");
         println!("       vimeflow channel set <stable|preview>");
+        println!("       vimeflow machine <subcommand> ...");
         println!("       vimeflow server stop");
         println!("       vimeflow server reload-config");
         println!("       vimeflow api <subcommand> ...");
@@ -760,6 +664,7 @@ fn main() -> io::Result<()> {
                 "vimeflow channel <subcommand>",
                 "Manage the stable or preview update channel",
             ),
+            ("vimeflow machine <subcommand>", "Manage saved SSH machines"),
             (
                 "vimeflow api <subcommand>",
                 "Inspect socket API metadata and live runtime state",
@@ -804,8 +709,8 @@ fn main() -> io::Result<()> {
         println!("  {:<32} Run as headless server", "vimeflow server");
         println!();
         println!("Options:");
-        println!("  --no-session        Run monolithically (no server/client, escape hatch)");
         println!("  --session <name>    Use or create a named persistent session");
+        println!("  --machine <label-or-id>  Run an API command on a saved SSH machine");
         println!("  --remote <target>   Attach through SSH to a remote Herdr server");
         println!("  --remote-keybindings <local|server>");
         println!("                      Keybindings for --remote app attach (default: local)");
@@ -844,8 +749,8 @@ fn main() -> io::Result<()> {
 
     // Reject unknown flags
     let known_flags = [
-        "--no-session",
         "--session",
+        "--machine",
         "--remote",
         "--remote-keybindings",
         "--version",
@@ -871,6 +776,7 @@ fn main() -> io::Result<()> {
                 "status",
                 "config",
                 "channel",
+                "machine",
                 "workspace",
                 "worktree",
                 "pane",
@@ -898,197 +804,29 @@ fn main() -> io::Result<()> {
     let loaded_config = config::Config::load();
     exit_if_nested_disabled(&loaded_config.config);
 
-    let no_session = args.iter().any(|a| a == "--no-session");
-
-    // Auto-detect launch: when --no-session is NOT set, use server/client mode.
-    // Check if a server is running, spawn one if needed, then attach as client.
-    if !no_session {
-        if let Err(err) = server::autodetect::auto_detect_launch() {
-            eprintln!("vimeflow: {err}");
-            std::process::exit(1);
-        }
-        return Ok(());
+    let saved_federation =
+        client::endpoint::EndpointCatalog::load().is_ok_and(|catalog| catalog.has_enabled_ssh());
+    if let Err(err) = server::autodetect::auto_detect_launch(saved_federation) {
+        eprintln!("herdr: {err}");
+        std::process::exit(1);
     }
-
-    // --- Monolithic mode (--no-session escape hatch) ---
-    // This is the pre-mission single-process behavior.
-
-    init_logging();
-
-    let (api_tx, api_rx) = tokio::sync::mpsc::unbounded_channel();
-    let event_hub = api::EventHub::default();
-    let _api_server = match api::start_server_with_capabilities(api_tx, event_hub.clone(), None) {
-        Ok(server) => server,
-        Err(err) if err.kind() == io::ErrorKind::AddrInUse => {
-            eprintln!("error: vimeflow is already running");
-            eprintln!("socket: {}", api::socket_path().display());
-            std::process::exit(1);
-        }
-        Err(err) => return Err(err),
-    };
-
-    let modify_other_keys_mode = crate::input::host_modify_other_keys_mode();
-
-    let original_hook = std::panic::take_hook();
-    let panic_resets_modify_other_keys = modify_other_keys_mode.is_some();
-    std::panic::set_hook(Box::new(move |info| {
-        tracing::error!("PANIC: {info}");
-        if panic_resets_modify_other_keys {
-            let _ = std::io::Write::write_all(&mut io::stdout(), b"\x1b[>4;0m");
-        }
-        if crate::kitty_graphics::is_enabled() {
-            let _ = crate::kitty_graphics::clear_all_host_graphics();
-        }
-        let _ = execute!(
-            io::stdout(),
-            DisableFocusChange,
-            DisableBracketedPaste,
-            DisableMouseCapture
-        );
-        let _ = crate::terminal_modes::clear_host_mouse_reporting(&mut io::stdout());
-        let _ = set_host_color_scheme_reports(false);
-        let _ = pop_keyboard_enhancement_flags();
-        ratatui::restore();
-        original_hook(info);
-    }));
-
-    let config = &loaded_config.config;
-    let config_diagnostic = config::config_diagnostic_summary(&loaded_config.diagnostics);
-    logging::startup("app");
-
-    // Background update check (non-blocking, best-effort)
-    // Only checks for newer versions and notifies the TUI.
-    // Skipped in --no-session mode (testing).
-
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("failed to create tokio runtime");
-
-    let result = rt.block_on(async {
-        let mut terminal = ratatui::init();
-        crate::terminal_modes::clear_host_mouse_reporting(&mut io::stdout())?;
-        if config.ui.mouse_capture {
-            execute!(io::stdout(), EnableMouseCapture)?;
-        } else {
-            execute!(io::stdout(), DisableMouseCapture)?;
-        }
-        execute!(io::stdout(), EnableBracketedPaste, EnableFocusChange)?;
-        set_host_color_scheme_reports(true)?;
-        push_keyboard_enhancement_flags()?;
-
-        // Some hosts do not honor Kitty keyboard enhancement pushes for
-        // Shift+Enter. Enable xterm modifyOtherKeys only on hosts where we
-        // know it is needed and parseable, so modified Enter stays distinct.
-        if let Some(mode) = modify_other_keys_mode {
-            use std::io::Write;
-            std::io::stdout().write_all(mode.set_sequence())?;
-            std::io::stdout().flush()?;
-        }
-
-        let mut app = app::App::new(
-            config,
-            true, // no_session — monolithic mode never saves/restores sessions
-            config_diagnostic,
-            api_rx,
-            event_hub,
-        );
-        let result = app.run(&mut terminal).await;
-
-        // Reset modifyOtherKeys if we enabled it.
-        if modify_other_keys_mode.is_some() {
-            use std::io::Write;
-            std::io::stdout().write_all(b"\x1b[>4;0m")?;
-            std::io::stdout().flush()?;
-        }
-
-        if crate::kitty_graphics::is_enabled() {
-            crate::kitty_graphics::clear_all_host_graphics()?;
-        }
-        pop_keyboard_enhancement_flags()?;
-        execute!(
-            io::stdout(),
-            DisableFocusChange,
-            DisableBracketedPaste,
-            DisableMouseCapture
-        )?;
-        crate::terminal_modes::clear_host_mouse_reporting(&mut io::stdout())?;
-        set_host_color_scheme_reports(false)?;
-        ratatui::restore();
-
-        // Drop app (and all workspaces/panes) before runtime shuts down
-        drop(app);
-
-        result
-    });
-
-    // Shut down runtime immediately — kills lingering PTY reader/writer tasks
-    rt.shutdown_timeout(std::time::Duration::from_millis(100));
-
-    logging::shutdown("app");
-    result
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-
-    /// `--default-config` is documentation users are told to redirect into a
-    /// file, so it has to be valid TOML — a duplicated table header would only
-    /// surface the first time someone actually saved it.
-    #[test]
-    fn default_config_is_valid_toml_and_fully_commented() {
-        let parsed: toml::Value = toml::from_str(DEFAULT_CONFIG)
-            .unwrap_or_else(|err| panic!("--default-config does not parse: {err}"));
-
-        // Every table must be empty: the template documents defaults, so an
-        // active key would silently override one the moment it is saved.
-        fn assert_no_values(value: &toml::Value, path: &str) {
-            match value {
-                toml::Value::Table(table) => {
-                    for (key, nested) in table {
-                        let child = if path.is_empty() {
-                            key.clone()
-                        } else {
-                            format!("{path}.{key}")
-                        };
-                        assert!(
-                            nested.is_table(),
-                            "{child} is set in the default config; it should be commented out"
-                        );
-                        assert_no_values(nested, &child);
-                    }
-                }
-                _ => unreachable!("only tables are reachable from the root"),
-            }
-        }
-        assert_no_values(&parsed, "");
-    }
-
-    /// The fork's own settings are useless if a user cannot discover them.
-    #[test]
-    fn default_config_documents_every_fork_setting() {
-        for key in [
-            "[agent_watcher]",
-            "[title_sync]",
-            "[ui.island]",
-            "[ui.sidebar]",
-            "# focus_agents = ",
-            "# island_panel_toggle = ",
-            "# agents_view = ",
-            "# agents_hide_idle = ",
-            "# agent_panel_sort = ",
-            "# arrivals = ",
-            "# bell = ",
-            "# interval_ms = ",
-            "# compact_rail_numbers = ",
-        ] {
-            assert!(
-                DEFAULT_CONFIG.contains(key),
-                "default config never mentions {key}"
-            );
-        }
-    }
     use super::*;
+
+    #[test]
+    fn default_config_lists_ui_accent_before_nested_tables() {
+        let accent_marker = "# accent = \"cyan\"";
+        assert_eq!(DEFAULT_CONFIG.matches(accent_marker).count(), 1);
+
+        let accent = DEFAULT_CONFIG.find(accent_marker).unwrap();
+        let sidebar = DEFAULT_CONFIG.find("# [ui.sidebar.agents]").unwrap();
+
+        assert!(accent < sidebar);
+    }
 
     #[test]
     fn nested_herdr_blocks_when_env_is_set() {
@@ -1136,17 +874,17 @@ mod tests {
 
     #[test]
     fn args_as_utf8_passes_through_valid_arguments() {
-        let args = ["herdr", "pane", "get", "pane-1"].map(std::ffi::OsString::from);
+        let args = ["vimeflow", "pane", "get", "pane-1"].map(std::ffi::OsString::from);
         assert_eq!(
             args_as_utf8(args).unwrap(),
-            ["herdr", "pane", "get", "pane-1"]
+            ["vimeflow", "pane", "get", "pane-1"]
         );
     }
 
     #[test]
     fn args_as_utf8_reports_the_offending_argument_instead_of_panicking() {
         let args = vec![
-            std::ffi::OsString::from("herdr"),
+            std::ffi::OsString::from("vimeflow"),
             std::ffi::OsString::from("pane"),
             invalid_utf8_arg(),
         ];

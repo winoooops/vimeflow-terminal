@@ -53,6 +53,31 @@ merges must use a real merge commit (not a squash), so that `git merge-base`
 keeps tracking the upstream release that was merged, and they must not land
 with red fork CI.
 
+### v0.9 port (2026-12)
+
+The v0.8.2 merge landed on `dev` in #30. GitHub squashed it, so `port/v0.9`
+starts with an `ours` merge of `v0.8.2` that records the ancestry without
+changing content.
+
+Herdr v0.9.0 replaced the server-side UI and input modules (`src/app/input/`,
+`src/ui/tabs.rs`, `src/ui/menus.rs`, `src/ui/navigator.rs`) with a
+client-side shell under `src/client/shell/`. The fork features built on the
+old modules cannot be merged and are rebuilt instead, on the staging branch
+`port/v0.9`:
+
+1. Merge `v0.9.5` into `port/v0.9` (this also covers v0.9.0). The tree starts
+   from `main` at `cd1f4c5b`, which is v0.9.5 with the fork's naming, hook,
+   watcher and update changes and passed fork CI. Stale v0.9.0 files that
+   v0.9.5 deleted are dropped. The fork feature sources that `main` carries
+   (`src/title_sync/`, `src/agent_cards*`, `src/input/trace.rs`,
+   `src/app/title_sync.rs`, `src/app/pane_label.rs`,
+   `src/server/headless/embedded_watcher.rs`) stay in the tree but are not
+   registered in the module tree, so they are not compiled until ported.
+2. Port one feature per PR into `port/v0.9`: title sync, Agents sidebar cards,
+   compact-rail agent marks and numbers, trace navigation, and the tab island.
+3. Merge `port/v0.9` into `dev` with a merge commit once every feature is back
+   and fork CI is green.
+
 ## Removed paths and upstream merge policy
 
 `REMOVED_PATHS` is the machine-readable deletion registry. Each non-comment

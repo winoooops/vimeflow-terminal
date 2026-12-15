@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 /// Maximum characters in a rendered outer terminal window title.
 pub(crate) const MAX_WINDOW_TITLE_CHARS: usize = 200;
 
@@ -178,8 +179,8 @@ mod tests {
     #[test]
     fn sanitizes_and_bounds_rendered_titles() {
         assert_eq!(
-            sanitize_window_title_text("  herdr\u{1b} api\u{7}\n  ").as_deref(),
-            Some("herdr api")
+            sanitize_window_title_text("  vimeflow\u{1b} api\u{7}\n  ").as_deref(),
+            Some("vimeflow api")
         );
         assert_eq!(sanitize_window_title_text("\u{7}\n"), None);
         assert_eq!(

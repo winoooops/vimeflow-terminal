@@ -361,7 +361,7 @@ fn removed_wait_and_agent_send_commands_are_rejected() {
         .arg("--help")
         .output()
         .unwrap();
-    assert!(!String::from_utf8_lossy(&help.stdout).contains("herdr wait <subcommand>"));
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("vimeflow wait <subcommand>"));
 
     let send = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
         .args(["agent", "send", "reviewer", "hello"])
@@ -369,8 +369,8 @@ fn removed_wait_and_agent_send_commands_are_rejected() {
         .unwrap();
     assert_eq!(send.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&send.stderr);
-    assert!(stderr.contains("herdr agent send-keys"));
-    assert!(!stderr.contains("herdr agent send <"));
+    assert!(stderr.contains("vimeflow agent send-keys"));
+    assert!(!stderr.contains("vimeflow agent send <"));
 }
 
 #[test]
@@ -421,40 +421,35 @@ fn agent_cli_rejects_invalid_wait_and_rename_grammar_locally() {
 }
 
 #[test]
-fn completion_command_registers_vimeflow_without_session_startup() {
-    for (shell, registration) in [
-        ("zsh", "#compdef vimeflow"),
-        ("bash", "complete -F _vimeflow"),
-    ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
-            .args(["completion", shell])
-            .env_remove("HERDR_SOCKET_PATH")
-            .env_remove("HERDR_CLIENT_SOCKET_PATH")
-            .env_remove("HERDR_ENV")
-            .output()
-            .unwrap();
+fn completion_command_prints_zsh_script_without_session_startup() {
+    let output = Command::new(env!("CARGO_BIN_EXE_vimeflow"))
+        .args(["completion", "zsh"])
+        .env_remove("HERDR_SOCKET_PATH")
+        .env_remove("HERDR_CLIENT_SOCKET_PATH")
+        .env_remove("HERDR_ENV")
+        .output()
+        .unwrap();
 
-        assert!(
-            output.status.success(),
-            "status={:?} stderr={}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains(registration), "stdout: {stdout}");
-        assert!(
+    assert!(
+        output.status.success(),
+        "status={:?} stderr={}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("#compdef vimeflow"), "stdout: {stdout}");
+    assert!(
         !stdout.contains("--cwd=[]"),
         "zsh completions should not suggest equals-style values unsupported by most manual parsers: {stdout}"
     );
-        assert!(
-            !stdout.contains("--direction=[]"),
-            "zsh completions should not suggest equals-style direction values: {stdout}"
-        );
-        assert!(
-            !stdout.contains("live-handoff"),
-            "internal server handoff command should not be completed: {stdout}"
-        );
-    }
+    assert!(
+        !stdout.contains("--direction=[]"),
+        "zsh completions should not suggest equals-style direction values: {stdout}"
+    );
+    assert!(
+        !stdout.contains("live-handoff"),
+        "internal server handoff command should not be completed: {stdout}"
+    );
 }
 
 #[test]
@@ -467,7 +462,7 @@ fn root_help_hides_explicit_client_command() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        !stdout.contains("herdr client"),
+        !stdout.contains("vimeflow client"),
         "root help should not advertise the internal client command: {stdout}"
     );
 }
@@ -498,7 +493,7 @@ fn api_schema_default_output_is_a_short_summary() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Herdr API schema"), "stdout: {stdout}");
     assert!(
-        stdout.contains("Use `herdr api schema --json`"),
+        stdout.contains("Use `vimeflow api schema --json`"),
         "stdout: {stdout}"
     );
     assert!(
@@ -630,7 +625,7 @@ fn removed_show_changelog_flag_fails_before_nested_guard() {
         "stderr: {stderr}"
     );
     assert!(
-        !stderr.contains("nested vimeflow"),
+        !stderr.contains("nested herdr"),
         "unknown flag should be rejected before nested guard: {stderr}"
     );
 }
