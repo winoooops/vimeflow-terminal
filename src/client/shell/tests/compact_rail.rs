@@ -22,6 +22,7 @@ fn rail_agent(pane_id: &str, agent: &str, focused: bool) -> ClientShellAgent {
         state_labels: Vec::new(),
         tokens: Vec::new(),
         focused,
+        telemetry: None,
     }
 }
 

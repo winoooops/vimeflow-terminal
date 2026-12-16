@@ -264,6 +264,7 @@ pub struct HeadlessServer {
     server_event_tx: mpsc::Sender<ServerEvent>,
     agent_watcher: embedded_watcher::EmbeddedWatcher,
     title_sync: crate::title_sync::TitleSyncEngine,
+    agent_telemetry: crate::agent_cards::telemetry::TelemetryIngest,
 }
 
 /// Fork-only server services, read from config at startup.
@@ -440,6 +441,12 @@ impl HeadlessServer {
                 fork_services.agent_watcher_enabled,
             ),
             title_sync,
+            agent_telemetry: crate::agent_cards::telemetry::TelemetryIngest::start(
+                herdr_agent_watcher::daemon::DaemonOptions::new(
+                    crate::plugin_paths::plugin_state_dir("herdr-agent-watcher"),
+                )
+                .state_socket_path(),
+            ),
         })
     }
 
@@ -553,6 +560,15 @@ impl HeadlessServer {
             let now = Instant::now();
             self.agent_watcher.poll(now);
             self.title_sync.poll(&self.app, now);
+            // Fresh telemetry only changes the snapshot's card data, which the
+            // render pass diffs and forwards to client shells.
+            if self
+                .agent_telemetry
+                .poll(&mut self.app.state.agent_telemetry)
+            {
+                needs_render = true;
+                needs_full_render = true;
+            }
             if self.handle_scheduled_tasks_headless(now, needs_render) {
                 needs_render = true;
                 needs_full_render = true;

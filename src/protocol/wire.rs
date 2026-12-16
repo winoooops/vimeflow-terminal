@@ -1086,6 +1086,11 @@ pub struct ClientShellAgent {
     pub state_labels: Vec<(String, String)>,
     pub tokens: Vec<(String, String)>,
     pub focused: bool,
+    /// Fork: agent-watcher telemetry for this pane, as the watcher's
+    /// `PaneTelemetry` JSON. Optional and skipped when absent so endpoints and
+    /// clients without the watcher keep exchanging the upstream shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<serde_json::Value>,
 }
 
 /// Origin-relative geometry for one pane in a rendered pane surface.

@@ -25,6 +25,8 @@ pub(crate) struct ClientShellConfig {
     pub(super) spaces: SpacesSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,
+    pub(super) agents_view: crate::config::AgentsViewConfig,
+    pub(super) agents_hide_idle: bool,
     pub(super) compact_rail_numbers: bool,
     pub(super) compact_rail_leading: Option<crate::config::CompactRailLeadingConfig>,
     pub(super) compact_rail_marks: std::collections::BTreeMap<String, String>,

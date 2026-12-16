@@ -125,6 +125,8 @@ impl ClientShellConfig {
             spaces: config.ui.sidebar.spaces.clone(),
             agents: config.ui.sidebar.agents.clone(),
             agent_panel_sort: config.ui.agent_panel_sort,
+            agents_view: config.ui.sidebar.agents_view,
+            agents_hide_idle: config.ui.sidebar.agents_hide_idle,
             compact_rail_numbers: config.ui.sidebar.compact_rail_numbers,
             compact_rail_leading: config.ui.sidebar.compact_rail_leading,
             compact_rail_marks: config.ui.sidebar.compact_rail_marks.clone(),
@@ -355,6 +357,8 @@ impl ClientShellConfig {
                 self.spaces = ui.sidebar.spaces.clone();
                 self.agents = ui.sidebar.agents.clone();
                 self.agent_panel_sort = ui.agent_panel_sort;
+                self.agents_view = ui.sidebar.agents_view;
+                self.agents_hide_idle = ui.sidebar.agents_hide_idle;
                 self.compact_rail_numbers = ui.sidebar.compact_rail_numbers;
                 self.compact_rail_leading = ui.sidebar.compact_rail_leading;
                 self.compact_rail_marks = ui.sidebar.compact_rail_marks.clone();

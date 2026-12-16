@@ -164,6 +164,9 @@ impl Config {
                     None,
                 ));
                 diagnostics.extend(config.collect_diagnostics());
+                if let Ok(value) = content.parse::<toml::Value>() {
+                    diagnostics.extend(agent_rows_config_diagnostic(&value, &config));
+                }
                 LoadedConfig {
                     config,
                     diagnostics,
@@ -377,6 +380,9 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         |section| config.remote = section,
     );
 
+    if !invalid_sections.iter().any(|section| section == "ui") {
+        diagnostics.extend(agent_rows_config_diagnostic(&value, &config));
+    }
     diagnostics.extend(config.theme.diagnostics());
 
     Ok(LoadedConfig {
@@ -384,6 +390,22 @@ fn load_live_config_from_str(content: &str) -> Result<LoadedConfig, Vec<String>>
         diagnostics,
         invalid_sections,
     })
+}
+
+/// Agent row settings only shape the legacy view, so name them as ignored
+/// rather than let a user wonder why their rows never appear.
+fn agent_rows_config_diagnostic(value: &toml::Value, config: &Config) -> Option<String> {
+    if config.ui.sidebar.agents_view != super::AgentsViewConfig::Cards {
+        return None;
+    }
+    let agents = value.get("ui")?.get("sidebar")?.get("agents")?.as_table()?;
+    agents
+        .keys()
+        .any(|key| matches!(key.as_str(), "rows" | "rows_by_agent" | "row_gap"))
+        .then(|| {
+            "ui.sidebar.agents row settings are ignored while ui.sidebar.agents_view = \"cards\""
+                .to_string()
+        })
 }
 
 fn unknown_top_level_sections_from_str(content: &str) -> (Vec<String>, Vec<String>) {
@@ -970,6 +992,9 @@ mouse_captur = true
 enabled = true
 delivry = "system"
 
+[ui.sidebar]
+agents_view = "legacy"
+
 [ui.sidebar.agents.rows_by_agent]
 claude = [["terminal_title"]]
 "##,
@@ -1039,6 +1064,45 @@ mouse_captur = true
         assert!(loaded.diagnostics[0].contains("invalid ui config"));
         assert!(!loaded.diagnostics[0].starts_with("unknown config key"));
         assert_eq!(loaded.invalid_sections, vec!["ui"]);
+    }
+
+    #[test]
+    fn agent_row_settings_are_reported_ignored_only_while_cards_are_shown() {
+        for (content, warns) in [
+            (
+                "[ui.sidebar]
+agents_view = \"cards\"
+",
+                false,
+            ),
+            (
+                "[ui.sidebar.agents]
+rows = [[\"agent\"]]
+",
+                true,
+            ),
+            (
+                "[ui.sidebar.agents]
+row_gap = 1
+",
+                true,
+            ),
+            (
+                "[ui.sidebar]
+agents_view = \"legacy\"
+
+[ui.sidebar.agents]
+rows = [[\"agent\"]]
+",
+                false,
+            ),
+        ] {
+            let loaded = load_live_config_from_str(content).unwrap();
+            let warned = loaded.diagnostics.iter().any(|diagnostic| {
+                diagnostic == "ui.sidebar.agents row settings are ignored while ui.sidebar.agents_view = \"cards\""
+            });
+            assert_eq!(warned, warns, "{content}: {:?}", loaded.diagnostics);
+        }
     }
 
     #[test]

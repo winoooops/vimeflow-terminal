@@ -952,9 +952,13 @@ fn sidebar_scrollbars_use_proportional_shared_geometry_and_drag() {
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: false,
+            telemetry: None,
         });
     }
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut config = Config::default();
+    // Fork: cards are the default; this covers upstream's token rows.
+    config.ui.sidebar.agents_view = crate::config::AgentsViewConfig::Legacy;
+    let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     state.compose(106, 20).expect("overflowing sidebars");

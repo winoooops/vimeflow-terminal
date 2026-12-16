@@ -67,6 +67,11 @@ pub(super) fn render_agent_panel(
         return;
     }
 
+    if config.agents_view == crate::config::AgentsViewConfig::Cards {
+        render_agent_cards(buffer, area, snapshot, config, agent_scroll, hits);
+        return;
+    }
+
     let rows = agent_rows(snapshot, config, None);
     render_agent_list(
         buffer,
@@ -77,6 +82,7 @@ pub(super) fn render_agent_panel(
             .as_ref()
             .map(|_| " no matching agents"),
         config,
+        config.agents.row_gap,
         agent_scroll,
         hits,
         |row| row.rows.len(),
@@ -157,6 +163,7 @@ pub(super) fn render_agent_list<T>(
     rows: &[T],
     empty_message: Option<&str>,
     config: &ClientShellConfig,
+    row_gap: u16,
     agent_scroll: &mut usize,
     hits: &mut ShellHitMap,
     row_lines: impl Fn(&T) -> usize,
@@ -193,13 +200,15 @@ pub(super) fn render_agent_list<T>(
     let gaps = rows
         .iter()
         .enumerate()
-        .map(|(index, _)| {
-            if index + 1 < rows.len() {
-                config.agents.row_gap
-            } else {
-                0
-            }
-        })
+        .map(
+            |(index, _)| {
+                if index + 1 < rows.len() {
+                    row_gap
+                } else {
+                    0
+                }
+            },
+        )
         .collect::<Vec<_>>();
     let metrics =
         super::scroll::list_scroll_metrics(&row_heights, &gaps, body.height, *agent_scroll);
@@ -220,11 +229,7 @@ pub(super) fn render_agent_list<T>(
         render_row(buffer, rect, row, hits);
         y = y
             .saturating_add(height)
-            .saturating_add(if index + 1 < rows.len() {
-                config.agents.row_gap
-            } else {
-                0
-            });
+            .saturating_add(if index + 1 < rows.len() { row_gap } else { 0 });
     }
 
     if show_scrollbar {
@@ -370,6 +375,169 @@ pub(super) fn render_agent_row(
             Rect::new(rect.x, rect.y + index as u16, rect.width, 1),
             buffer,
         );
+    }
+}
+
+/// One agent drawn as a watcher card (fork: `ui.sidebar.agents_view = "cards"`).
+pub(super) struct AgentCardRow {
+    pub(super) pane_id: String,
+    pub(super) focused: bool,
+    pub(super) card: crate::agent_cards::view::BuiltCard,
+}
+
+/// Agents the card view lists, plus how many seen-idle agents
+/// `agents_hide_idle` took out.
+pub(super) fn agent_card_rows(
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    width: u16,
+    body_height: u16,
+) -> (Vec<AgentCardRow>, usize) {
+    let mut hidden = 0;
+    let rows = ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
+        .into_iter()
+        .filter_map(|pane_id| {
+            let agent = snapshot
+                .agents
+                .iter()
+                .find(|agent| agent.pane_id == pane_id)?;
+            // `Idle` is a finish the user has already seen; `Done` is not, so
+            // it stays visible until they look.
+            if config.agents_hide_idle
+                && agent.agent_status == crate::api::schema::AgentStatus::Idle
+            {
+                hidden += 1;
+                return None;
+            }
+            agent_card_row(snapshot, agent, width, body_height)
+        })
+        .collect();
+    (rows, hidden)
+}
+
+fn agent_card_row(
+    snapshot: &ClientShellSnapshot,
+    agent: &crate::protocol::ClientShellAgent,
+    width: u16,
+    body_height: u16,
+) -> Option<AgentCardRow> {
+    let workspace = snapshot
+        .workspaces
+        .iter()
+        .find(|workspace| workspace.workspace_id == agent.workspace_id)?;
+    let pane = snapshot
+        .panes
+        .iter()
+        .find(|pane| pane.pane_id == agent.pane_id);
+    let telemetry = agent.telemetry.as_ref().and_then(|value| {
+        serde_json::from_value::<herdr_agent_watcher::daemon::store::PaneTelemetry>(value.clone())
+            .ok()
+    });
+    let name = agent
+        .display_agent
+        .as_deref()
+        .or(agent.name.as_deref())
+        .or(agent.agent.as_deref())
+        .unwrap_or("agent");
+    let task = agent
+        .title
+        .as_deref()
+        .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
+        .or(agent.terminal_title_stripped.as_deref());
+    let card = crate::agent_cards::view::build_card(
+        crate::agent_cards::view::CardInput {
+            workspace: &workspace.label,
+            name,
+            task,
+            state: agent.agent_status,
+            telemetry: telemetry.as_ref(),
+            trace_focus: None,
+        },
+        width,
+        body_height,
+        // The focused pane's card expands; the rest stay compact so the
+        // panel keeps every agent in view.
+        agent.focused,
+    );
+    Some(AgentCardRow {
+        pane_id: agent.pane_id.clone(),
+        focused: agent.focused,
+        card,
+    })
+}
+
+fn render_agent_cards(
+    buffer: &mut Buffer,
+    area: Rect,
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    agent_scroll: &mut usize,
+    hits: &mut ShellHitMap,
+) {
+    let body_height = area.height.saturating_sub(3);
+    let (rows, hidden) = agent_card_rows(snapshot, config, area.width, body_height);
+    // The hidden-idle note takes the panel's last row, so the list ends above it.
+    let list_area = if hidden > 0 && body_height > 1 {
+        Rect::new(area.x, area.y, area.width, area.height - 1)
+    } else {
+        area
+    };
+    render_agent_list(
+        buffer,
+        list_area,
+        &rows,
+        snapshot
+            .agent_view_label
+            .as_ref()
+            .map(|_| " no matching agents"),
+        config,
+        0,
+        agent_scroll,
+        hits,
+        |row| row.card.lines.len(),
+        |buffer, rect, row, hits| {
+            hits.agents.push((rect, row.pane_id.clone()));
+            render_agent_card(buffer, rect, row, config);
+        },
+    );
+    if hidden > 0 && list_area.height < area.height {
+        put_text(
+            buffer,
+            area.x,
+            area.bottom() - 1,
+            area.width,
+            &format!(" +{hidden} idle hidden"),
+            Style::default()
+                .fg(config.palette.overlay0)
+                .add_modifier(Modifier::DIM),
+        );
+    }
+}
+
+fn render_agent_card(
+    buffer: &mut Buffer,
+    rect: Rect,
+    row: &AgentCardRow,
+    config: &ClientShellConfig,
+) {
+    let row_style = if row.focused {
+        Style::default().bg(config.palette.surface_dim)
+    } else {
+        Style::default()
+    };
+    for (offset, line) in row.card.lines.iter().take(rect.height as usize).enumerate() {
+        let spans = line.iter().map(|span| {
+            ratatui::text::Span::styled(
+                span.text.clone(),
+                crate::agent_cards::view::palette_style(span.style, &config.palette),
+            )
+        });
+        Paragraph::new(Line::from_iter(spans))
+            .style(row_style)
+            .render(
+                Rect::new(rect.x, rect.y + offset as u16, rect.width, 1),
+                buffer,
+            );
     }
 }
 
