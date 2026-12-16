@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 #[cfg(test)]
 use super::notification_policy::COMPLETION_RECHECK_INTERVAL;
 use super::*;
