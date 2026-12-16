@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -291,27 +292,6 @@ impl App {
             return;
         }
 
-        #[cfg(windows)]
-        {
-            if !params.force
-                && crate::worktree::checkout_has_dirty_files(
-                    &space.checkout_path,
-                    params.trust_repository,
-                )
-                .unwrap_or(false)
-            {
-                Self::send_api_response(
-                    respond_to,
-                    encode_error(
-                        id,
-                        "dirty_worktree_requires_force",
-                        crate::worktree::worktree_dirty_remove_message(&space.checkout_path),
-                    ),
-                );
-                return;
-            }
-        }
-
         let workspace_internal_id = self.state.workspaces[ws_idx].id.clone();
         let checkout_key = crate::worktree::canonical_or_original(&space.checkout_path);
         if self
@@ -341,6 +321,30 @@ impl App {
                 ),
             );
             return;
+        }
+
+        // Fork: check in-flight operations before the Windows dirty probe. A
+        // remove that is already deleting files makes the checkout look dirty,
+        // which would answer a duplicate with the wrong error.
+        #[cfg(windows)]
+        {
+            if !params.force
+                && crate::worktree::checkout_has_dirty_files(
+                    &space.checkout_path,
+                    params.trust_repository,
+                )
+                .unwrap_or(false)
+            {
+                Self::send_api_response(
+                    respond_to,
+                    encode_error(
+                        id,
+                        "dirty_worktree_requires_force",
+                        crate::worktree::worktree_dirty_remove_message(&space.checkout_path),
+                    ),
+                );
+                return;
+            }
         }
 
         let shutdown_panes =
