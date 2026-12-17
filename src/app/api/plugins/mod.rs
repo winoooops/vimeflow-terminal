@@ -980,7 +980,8 @@ action = "open"
     /// before the command writes, so waiting on existence alone can read EOF.
     /// `pump` advances any event loop the command depends on.
     fn read_capture_when_ready(path: &std::path::Path, mut pump: impl FnMut()) -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        // Fork: 5s was too short for shell startup on loaded Windows CI runners.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {
             pump();
             if let Ok(contents) = std::fs::read_to_string(path) {
