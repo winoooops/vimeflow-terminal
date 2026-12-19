@@ -142,6 +142,7 @@ fn test_headless_server_with_event_hub(event_hub: api::EventHub) -> HeadlessServ
         server_event_rx,
         server_event_tx,
         agent_watcher: super::embedded_watcher::EmbeddedWatcher::disabled(),
+        agent_telemetry: crate::agent_cards::telemetry::TelemetryIngest::disabled(),
         title_sync,
     }
 }

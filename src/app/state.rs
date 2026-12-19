@@ -888,6 +888,10 @@ pub struct AppState {
     pub session_dirty: bool,
     /// Monotonic signal consumed by the coalesced native title-sync worker.
     pub(crate) title_sync_generation: u64,
+    /// Watcher telemetry keyed by public pane id, fed by the server's
+    /// telemetry ingest and projected into client shell snapshots.
+    pub(crate) agent_telemetry:
+        std::collections::HashMap<String, herdr_agent_watcher::daemon::store::PaneTelemetry>,
     /// Terminal runtimes that should be shut down by the app/runtime layer
     /// after state has detached their terminal metadata.
     pub(crate) terminal_runtime_shutdowns: Vec<crate::terminal::TerminalId>,
@@ -1128,6 +1132,7 @@ impl AppState {
             host_cell_size: crate::kitty_graphics::HostCellSize::default(),
             session_dirty: false,
             title_sync_generation: 0,
+            agent_telemetry: std::collections::HashMap::new(),
             terminal_runtime_shutdowns: Vec::new(),
         }
     }

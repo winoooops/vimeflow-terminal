@@ -13,6 +13,16 @@ const MAX_SIDEBAR_ROWS: usize = 16;
 const MAX_SIDEBAR_TOKENS_PER_ROW: usize = 16;
 const DEFAULT_SIDEBAR_ROW_GAP: u16 = 0;
 
+/// How the agents panel draws each agent: watcher-backed cards, or upstream's
+/// configurable token rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentsViewConfig {
+    #[default]
+    Cards,
+    Legacy,
+}
+
 fn deserialize_sidebar_rows<'de, D, T>(deserializer: D) -> Result<Vec<Vec<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -488,6 +498,10 @@ pub enum CompactRailLeadingConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct SidebarConfig {
+    /// Agent panel presentation; `cards` ignores the `agents` row settings.
+    pub agents_view: AgentsViewConfig,
+    /// Hide idle agents whose finish has been seen while cards are shown.
+    pub agents_hide_idle: bool,
     /// Show workspace and agent positions on the collapsed rail.
     pub compact_rail_numbers: bool,
     /// Leading glyph for agent rows; unset follows `compact_rail_numbers`.
@@ -501,6 +515,8 @@ pub struct SidebarConfig {
 impl Default for SidebarConfig {
     fn default() -> Self {
         Self {
+            agents_view: AgentsViewConfig::default(),
+            agents_hide_idle: false,
             compact_rail_numbers: true,
             compact_rail_leading: None,
             compact_rail_marks: BTreeMap::new(),
@@ -513,6 +529,30 @@ impl Default for SidebarConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agents_view_defaults_to_cards_and_parses_both_views() {
+        let config = SidebarConfig::default();
+        assert_eq!(config.agents_view, AgentsViewConfig::Cards);
+        assert!(!config.agents_hide_idle);
+
+        let config: crate::config::Config = toml::from_str(
+            "[ui.sidebar]
+agents_view = \"legacy\"
+agents_hide_idle = true
+",
+        )
+        .expect("valid card settings");
+        assert_eq!(config.ui.sidebar.agents_view, AgentsViewConfig::Legacy);
+        assert!(config.ui.sidebar.agents_hide_idle);
+
+        assert!(toml::from_str::<crate::config::Config>(
+            "[ui.sidebar]
+agents_view = \"grid\"
+"
+        )
+        .is_err());
+    }
 
     #[test]
     fn compact_rail_defaults_show_numbers_and_inherit_leading() {

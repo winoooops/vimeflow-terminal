@@ -1091,6 +1091,22 @@
           "description": "Complete Agent-row overrides keyed by strict canonical agent id. Agents without an override use ui.sidebar.agents.rows."
         },
         {
+          "key": "ui.sidebar.agents_hide_idle",
+          "type": "boolean",
+          "default": "false",
+          "description": "Hide idle agents whose finish has been seen, showing a \"+N idle hidden\" count instead. Applies to the cards view. Vimeflow only."
+        },
+        {
+          "key": "ui.sidebar.agents_view",
+          "type": "enum",
+          "default": "\"cards\"",
+          "description": "How the agents panel draws each agent: \"cards\" shows herdr-agent-watcher cards (about 36 sidebar columns), \"legacy\" the configurable ui.sidebar.agents rows. Vimeflow only.",
+          "values": [
+            "cards",
+            "legacy"
+          ]
+        },
+        {
           "key": "ui.sidebar.compact_rail_leading",
           "type": "enum",
           "default": "unset",

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 #[cfg(test)]
 use super::notification_policy::COMPLETION_RECHECK_INTERVAL;
 use super::*;
@@ -306,6 +307,7 @@ mod tests {
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: true,
+            telemetry: None,
         });
         state.set_snapshot(Box::new(snapshot));
 
@@ -352,6 +354,7 @@ mod tests {
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: false,
+            telemetry: None,
         });
         state.set_snapshot(Box::new(snapshot.clone()));
         let now = std::time::Instant::now();

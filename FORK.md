@@ -78,6 +78,13 @@ old modules cannot be merged and are rebuilt instead, on the staging branch
 3. Merge `port/v0.9` into `dev` with a merge commit once every feature is back
    and fork CI is green.
 
+Agent cards on v0.9: the server still reads the watcher's state stream
+(`src/agent_cards/telemetry.rs`), but the cards are drawn by the client shell.
+Each snapshot agent carries an optional `telemetry` field holding the watcher's
+`PaneTelemetry` as JSON. The field is skipped when empty, so endpoints and
+clients without it keep exchanging the upstream shape. The multi-machine
+aggregate agent list and the mobile layout keep upstream's token rows.
+
 ## Removed paths and upstream merge policy
 
 `REMOVED_PATHS` is the machine-readable deletion registry. Each non-comment

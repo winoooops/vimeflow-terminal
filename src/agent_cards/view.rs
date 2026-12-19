@@ -17,8 +17,8 @@ use herdr_agent_watcher::sidebar::view::{
 };
 use ratatui::style::{Color, Modifier, Style};
 
+use crate::api::schema::AgentStatus;
 use crate::app::state::Palette;
-use crate::detect::AgentState;
 
 /// Trace rows an unfocused card shows. The anchor renders its whole ring so
 /// navigation is not limited to a window the selection can fall outside of.
@@ -44,8 +44,8 @@ pub(crate) struct CardInput<'a> {
     pub workspace: &'a str,
     pub name: &'a str,
     pub task: Option<&'a str>,
-    pub state: AgentState,
-    pub seen: bool,
+    /// The endpoint's agent status; `Done` is a finish nobody has seen yet.
+    pub state: AgentStatus,
     pub telemetry: Option<&'a PaneTelemetry>,
     /// `toolUseId` selected on this card, set only for the trace anchor. Some
     /// also means "render the full ring".
@@ -57,6 +57,9 @@ pub(crate) struct BuiltCard {
     /// `(toolUseId, span)` for every selectable trace row actually rendered,
     /// in card-local line coordinates. Display-only rows export nothing, so a
     /// hit-test can never select one.
+    // Hit-test geometry for trace navigation, which the v0.9 port restores
+    // separately; until then only the tests read it.
+    #[allow(dead_code)]
     pub trace_spans: Vec<(String, LineSpan)>,
 }
 
@@ -79,7 +82,7 @@ pub(crate) fn build_card(
         Some(telemetry) => Cow::Borrowed(telemetry),
         None => {
             let mut telemetry = PaneTelemetry::with_agent(input.name);
-            telemetry.card_state = card_state(input.state, input.seen);
+            telemetry.card_state = card_state(input.state);
             Cow::Owned(telemetry)
         }
     };
@@ -257,16 +260,15 @@ fn fit_expanded(
     (view::compact_card(telemetry, ctx), Vec::new())
 }
 
-/// herdr's screen detector to the watcher's card vocabulary. `Unknown` maps to
+/// The endpoint's agent status to the watcher's card vocabulary. `Unknown` maps to
 /// `Idle` rather than `Error`: not having decided yet is not a failure, and
 /// `Error` would paint the card red on every freshly opened pane.
-fn card_state(state: AgentState, seen: bool) -> CardState {
-    match (state, seen) {
-        (AgentState::Working, _) => CardState::Running,
-        (AgentState::Blocked, _) => CardState::Attention,
-        (AgentState::Idle, false) => CardState::Finished,
-        (AgentState::Idle, true) => CardState::Idle,
-        (AgentState::Unknown, _) => CardState::Idle,
+fn card_state(state: AgentStatus) -> CardState {
+    match state {
+        AgentStatus::Working => CardState::Running,
+        AgentStatus::Blocked => CardState::Attention,
+        AgentStatus::Done => CardState::Finished,
+        AgentStatus::Idle | AgentStatus::Unknown => CardState::Idle,
     }
 }
 
@@ -347,8 +349,7 @@ mod tests {
                 workspace: "vimeflow",
                 name: "claude",
                 task: Some("ship cards"),
-                state: AgentState::Working,
-                seen: true,
+                state: AgentStatus::Working,
                 telemetry,
                 trace_focus: focus,
             },
@@ -369,8 +370,7 @@ mod tests {
                 workspace: "vimeflow",
                 name: "claude",
                 task: Some("ship cards"),
-                state: AgentState::Working,
-                seen: true,
+                state: AgentStatus::Working,
                 telemetry,
                 trace_focus: None,
             },
@@ -450,12 +450,12 @@ mod tests {
 
     #[test]
     fn detector_state_maps_onto_the_watcher_vocabulary() {
-        assert_eq!(card_state(AgentState::Working, true), CardState::Running);
-        assert_eq!(card_state(AgentState::Blocked, true), CardState::Attention);
-        assert_eq!(card_state(AgentState::Idle, false), CardState::Finished);
-        assert_eq!(card_state(AgentState::Idle, true), CardState::Idle);
+        assert_eq!(card_state(AgentStatus::Working), CardState::Running);
+        assert_eq!(card_state(AgentStatus::Blocked), CardState::Attention);
+        assert_eq!(card_state(AgentStatus::Done), CardState::Finished);
+        assert_eq!(card_state(AgentStatus::Idle), CardState::Idle);
         // Not yet decided is not a failure.
-        assert_eq!(card_state(AgentState::Unknown, true), CardState::Idle);
+        assert_eq!(card_state(AgentStatus::Unknown), CardState::Idle);
     }
 
     #[test]
@@ -665,18 +665,10 @@ mod tests {
 
     #[test]
     fn default_24_row_terminal_keeps_compact_identity_and_selected_trace() {
-        let mut state = crate::app::state::AppState::test_new();
-        crate::ui::compute_view(&mut state, ratatui::layout::Rect::new(0, 0, 100, 24));
-        // Server-side compute_view no longer computes sidebar geometry (that
-        // moved to the client shell), so set a representative sidebar rect
-        // manually: 25 columns wide, full terminal height.
-        state.view.sidebar_rect = ratatui::layout::Rect::new(0, 0, 25, 24);
-        let (_, panel) = crate::ui::expanded_sidebar_sections(
-            state.view.sidebar_rect,
-            state.sidebar_section_split,
-        );
-        let body = crate::ui::agent_panel_items_rect(&state, panel, false);
-        assert_eq!(body.height, 9);
+        // The agent panel body a default 24-row terminal leaves the cards.
+        // Sidebar geometry lives in the client shell since v0.9, so the height
+        // is pinned here rather than derived from server view state.
+        let body_height: u16 = 9;
 
         let mut telemetry = telemetry();
         telemetry.tool_calls = (0..40)
@@ -687,12 +679,12 @@ mod tests {
                 })
             })
             .collect();
-        let compact = plain(&card(Some(&telemetry), None, false, body.height));
+        let compact = plain(&card(Some(&telemetry), None, false, body_height));
         for id in ["id39", "id20", "id0"] {
-            let built = card(Some(&telemetry), Some(id), true, body.height);
+            let built = card(Some(&telemetry), Some(id), true, body_height);
             assert_eq!(&plain(&built)[..COMPACT_CARD_LINES], compact.as_slice());
             let (_, span) = built.trace_spans.iter().find(|(key, _)| key == id).unwrap();
-            assert!(span.start >= COMPACT_CARD_LINES && span.start < body.height as usize);
+            assert!(span.start >= COMPACT_CARD_LINES && span.start < body_height as usize);
             assert!(built.lines[span.start]
                 .iter()
                 .any(|span| span.style.reverse));

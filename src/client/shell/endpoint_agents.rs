@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::render::put_text;
 use super::*;
 
@@ -68,6 +69,7 @@ pub(super) fn render_expanded(
         &rows,
         agent_view_label.map(|_| " no matching agents"),
         config,
+        config.agents.row_gap,
         agent_scroll,
         hits,
         |row| row.agent.rows.len(),

@@ -159,6 +159,11 @@ pub(super) fn snapshot_with_completions(
             state_labels.sort_by(|left, right| left.0.cmp(&right.0));
             let mut tokens = agent.tokens.into_iter().collect::<Vec<_>>();
             tokens.sort_by(|left, right| left.0.cmp(&right.0));
+            let telemetry = app
+                .state
+                .agent_telemetry
+                .get(&pane_id)
+                .and_then(|telemetry| serde_json::to_value(telemetry).ok());
             protocol::ClientShellAgent {
                 pane_id,
                 workspace_id: agent.workspace_id,
@@ -174,6 +179,7 @@ pub(super) fn snapshot_with_completions(
                 state_labels,
                 tokens,
                 focused,
+                telemetry,
             }
         })
         .collect();
@@ -693,7 +699,23 @@ mod tests {
             .values()
             .all(|runtime| runtime.test_scroll_metrics_reads() == 1));
 
+        // Fork: watcher telemetry rides along on the agent it belongs to.
+        let mut telemetry = herdr_agent_watcher::daemon::store::PaneTelemetry::with_agent("pi");
+        telemetry.cwd = Some("/work/api".into());
+        app.state
+            .agent_telemetry
+            .insert(metadata.agents[0].pane_id.clone(), telemetry);
+
         let (shell, completions) = snapshot_with_completions(&app, "boot", 9, None, None);
+        assert_eq!(
+            shell.agents[0]
+                .telemetry
+                .as_ref()
+                .and_then(|telemetry| telemetry.get("cwd"))
+                .and_then(serde_json::Value::as_str),
+            Some("/work/api")
+        );
+        assert!(shell.agents[1].telemetry.is_none());
         assert_eq!(shell.panes.len(), 3);
         assert_eq!(shell.agents.len(), 2);
         assert_eq!(shell.focused_pane_id, metadata.focused_pane_id);

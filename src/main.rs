@@ -12,6 +12,7 @@ const NESTED_HERDR_MESSAGES: [&str; 6] = [
     "recursion detected. base case not found. aborting.",
 ];
 
+mod agent_cards;
 mod agent_resume;
 mod agent_view_eval;
 mod api;
@@ -475,6 +476,11 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Polling interval in milliseconds for agents that do not emit lifecycle events.
 # interval_ms = 1000
 
+# Agents panel (fork-only keys in [ui.sidebar]):
+# agents_view = "cards"            # "cards" draws herdr-agent-watcher cards, "legacy" the token rows
+# agents_hide_idle = false         # hide seen idle agents behind a "+N idle hidden" count
+# Cards need about 36 sidebar columns; ui.sidebar.agents row settings apply to "legacy" only.
+
 # Collapsed sidebar rail (fork-only keys in [ui.sidebar]):
 # compact_rail_numbers = true      # show workspace and agent positions
 # compact_rail_leading = "number"  # "number", "none" or "agent"; unset follows compact_rail_numbers
@@ -890,6 +896,8 @@ mod tests {
             "[agent_watcher]",
             "[title_sync]",
             "# interval_ms = ",
+            "# agents_view = ",
+            "# agents_hide_idle = ",
             "# compact_rail_numbers = ",
             "# compact_rail_leading = ",
             "compact_rail_marks",

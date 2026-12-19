@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::{HashMap, HashSet};
 
 use crate::api::schema::AgentStatus;
@@ -223,6 +224,7 @@ mod tests {
             state_labels: Vec::new(),
             tokens: Vec::new(),
             focused: true,
+            telemetry: None,
         }
     }
 
