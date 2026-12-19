@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 #[test]
@@ -13,7 +14,8 @@ fn tab_overflow_controls_scroll_the_client_owned_tab_bar() {
         focused: false,
         agent_status: AgentStatus::Idle,
     }));
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut state =
+        ClientShellState::new(ClientShellConfig::from_config(&classic_tab_bar_config()));
     state.set_snapshot(Box::new(snapshot));
     state.set_pane_surface(surface());
     state.compose(80, 20).expect("overflow tab bar");
@@ -73,7 +75,8 @@ fn focused_last_overflow_tab_shows_its_full_label() {
             agent_status: AgentStatus::Idle,
         })
         .collect();
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut state =
+        ClientShellState::new(ClientShellConfig::from_config(&classic_tab_bar_config()));
     for number in [8, 7, 8] {
         let tab_id = format!("tab_{number}");
         projected.focused_tab_id = Some(tab_id.clone());

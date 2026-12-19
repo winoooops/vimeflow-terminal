@@ -1034,6 +1034,53 @@
           ]
         },
         {
+          "key": "ui.tab_bar_style",
+          "type": "enum",
+          "default": "\"island\"",
+          "description": "Desktop tab row presentation: \"island\" draws a capsule with one marker per tab of the focused workspace, \"classic\" the upstream labeled tab strip with scroll buttons and a new-tab button. Vimeflow only.",
+          "values": [
+            "island",
+            "classic"
+          ]
+        },
+        {
+          "key": "ui.island.position",
+          "type": "enum",
+          "default": "\"center\"",
+          "description": "Where the tab island sits in the tab row. Vimeflow only.",
+          "values": [
+            "center",
+            "left"
+          ]
+        },
+        {
+          "key": "ui.island.display",
+          "type": "enum",
+          "default": "\"dots\"",
+          "description": "What each tab island marker shows: a dot, the tab number, or the tab name. Labels that cannot fit fall back to dots. Vimeflow only.",
+          "values": [
+            "dots",
+            "numbers",
+            "labels"
+          ]
+        },
+        {
+          "key": "ui.island.caps",
+          "type": "enum",
+          "default": "\"round\"",
+          "description": "Tab island silhouette. \"round\" uses powerline half-circle glyphs and needs a Nerd Font or a font with those glyphs; \"square\" draws flat cells. Vimeflow only.",
+          "values": [
+            "round",
+            "square"
+          ]
+        },
+        {
+          "key": "ui.island.active_title",
+          "type": "boolean",
+          "default": "true",
+          "description": "Show the active tab's custom name beside its marker in the dots and numbers displays, truncated to ten cells. Vimeflow only."
+        },
+        {
           "key": "ui.tab_bar_right",
           "type": "array",
           "default": "[]",

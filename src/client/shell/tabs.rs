@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 const TAB_SCROLL_BUTTON_WIDTH: u16 = 3;
@@ -21,6 +22,20 @@ pub(crate) fn render_tab_bar(
         .iter()
         .filter(|tab| Some(tab.workspace_id.as_str()) == snapshot.focused_workspace_id.as_deref())
         .collect::<Vec<_>>();
+    // Fork: the tab island replaces the labeled strip unless `"classic"`.
+    if config.tab_bar_style == crate::config::TabBarStyleConfig::Island {
+        *tab_scroll = 0;
+        *reveal_focused_tab = false;
+        crate::client::shell::island::render_island(
+            buffer,
+            tab_bar_content_area(snapshot, area),
+            &tabs,
+            config,
+            hits,
+        );
+        render_tab_bar_status(buffer, area, snapshot, palette);
+        return;
+    }
     let desired_widths = tabs
         .iter()
         .map(|tab| {

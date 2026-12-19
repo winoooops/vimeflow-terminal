@@ -322,6 +322,10 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Desktop tab row placement: "top" or "bottom".
 # tab_bar_position = "top"
 
+# Vimeflow: tab row style. "island" (a capsule of per-tab markers) or "classic"
+# (the upstream labeled strip). Round island caps need a Nerd Font.
+# tab_bar_style = "island"
+
 # Ordered status entries at the right edge of the desktop tab bar.
 # Supported types: zoom, hostname, datetime, text, and command.
 # Hostname, datetime, and command entries resolve on the Herdr server.
@@ -368,6 +372,13 @@ const DEFAULT_CONFIG: &str = r##"# herdr configuration
 # Blank rows between space entries. Set to 1 to restore the previous spacing.
 # row_gap = 0
 # rows = [["state_icon", "workspace"], ["branch", "git_status"]]
+
+# Vimeflow: tab island presentation (ui.tab_bar_style = "island").
+# [ui.island]
+# position = "center"     # "center" | "left"
+# display = "dots"        # "dots" | "numbers" | "labels"
+# caps = "round"          # "round" | "square"
+# active_title = true     # show the active tab's custom name beside its marker
 
 # Background notification popup delivery
 [ui.toast]
