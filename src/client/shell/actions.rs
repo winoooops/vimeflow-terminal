@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 impl ClientShellState {
@@ -161,6 +162,13 @@ impl ClientShellState {
                 if action == crate::input::KeybindAction::EnterResizeMode {
                     self.mode = ClientShellMode::Resize;
                     outcome.repaint = true;
+                    return;
+                }
+                if action == crate::input::KeybindAction::FocusAgents {
+                    // Fork: nothing is sent; the cards are navigated client-side.
+                    if self.enter_agents_mode() {
+                        outcome.repaint = true;
+                    }
                     return;
                 }
                 if action == crate::input::KeybindAction::CopyMode {

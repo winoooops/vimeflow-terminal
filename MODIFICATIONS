@@ -139,7 +139,8 @@ Fork-added files
 - src/server/headless/embedded_watcher.rs
 - src/agent_cards.rs
 - src/agent_cards/
-- src/app/input/trace.rs
+- src/client/shell/agent_nav.rs
+- src/client/shell/tests/agent_cards.rs
 - src/ui/island.rs
 - src/title_sync/
 - README.ja.md

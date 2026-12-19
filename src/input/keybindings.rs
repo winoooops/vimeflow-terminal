@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use crossterm::event::KeyCode;
 
 use crate::config::{CustomCommandKeybind, Keybinds};
@@ -54,6 +55,8 @@ pub(crate) enum KeybindAction {
     EditScrollback,
     ClearPane,
     CopyMode,
+    /// Fork: keyboard navigation of the agent cards.
+    FocusAgents,
     Zoom,
     EnterResizeMode,
     ResizePaneLeft,
@@ -123,6 +126,7 @@ pub(crate) fn resolve_non_indexed_action(
         (&keybinds.edit_scrollback, KeybindAction::EditScrollback),
         (&keybinds.clear_pane, KeybindAction::ClearPane),
         (&keybinds.copy_mode, KeybindAction::CopyMode),
+        (&keybinds.focus_agents, KeybindAction::FocusAgents),
         (&keybinds.focus_pane_left, KeybindAction::FocusPaneLeft),
         (&keybinds.focus_pane_down, KeybindAction::FocusPaneDown),
         (&keybinds.focus_pane_up, KeybindAction::FocusPaneUp),
