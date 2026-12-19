@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 #[path = "../shell/overlays.rs"]
@@ -33,6 +34,7 @@ pub(super) fn render_mode_bar(
     pane_area: Rect,
     mode: ClientShellMode,
     copy_mode: Option<&ClientCopyModeState>,
+    agent_nav: &super::agent_nav::ClientAgentNav,
     endpoint_error: Option<&str>,
     update_available: bool,
     keybinds: &LiveKeybindConfig,
@@ -62,11 +64,13 @@ pub(super) fn render_mode_bar(
             ratatui::style::Color::Reset => palette.surface_dim,
             color => color,
         })
-        .bg(if mode == ClientShellMode::Resize {
-            palette.mauve
-        } else {
-            palette.accent
-        })
+        .bg(
+            if matches!(mode, ClientShellMode::Resize | ClientShellMode::Agents) {
+                palette.mauve
+            } else {
+                palette.accent
+            },
+        )
         .add_modifier(Modifier::BOLD);
     let prefix = keybinds.primary_prefix_label();
     let prefix_rhs = |bindings: &crate::config::ActionKeybinds| {
@@ -193,6 +197,37 @@ pub(super) fn render_mode_bar(
                     ]);
                 }
             }
+            ClientShellMode::Agents => {
+                // The bar doubles as the zone indicator: it speaks the active
+                // zone's dialect, so `h` always reads as one level up.
+                let hints: &[(&str, &str)] = if agent_nav.trace_panel.is_some() {
+                    &[("j/k", " scroll  "), ("esc", " close")]
+                } else if agent_nav.trace_focus.is_some() {
+                    &[
+                        ("j/k", " move  "),
+                        ("o/↵", " open  "),
+                        ("h", " back  "),
+                        ("esc", " done"),
+                    ]
+                } else {
+                    &[
+                        ("j/k", " move  "),
+                        ("l", " traces  "),
+                        ("↵", " focus  "),
+                        ("esc", " done"),
+                    ]
+                };
+                let label = if agent_nav.trace_panel.is_some() || agent_nav.trace_focus.is_some() {
+                    " TRACE "
+                } else {
+                    " AGENTS "
+                };
+                segments.extend([(label.to_owned(), mode_style), ("  ".to_owned(), base)]);
+                for (keys, text) in hints {
+                    segments.push(((*keys).to_owned(), key));
+                    segments.push(((*text).to_owned(), base));
+                }
+            }
             ClientShellMode::Terminal => unreachable!(),
         }
     }
@@ -238,6 +273,7 @@ pub(super) struct ShellRenderState<'a> {
     pub(super) remote_collapsed_groups: &'a HashMap<ClientEndpointId, HashSet<String>>,
     pub(super) workspace_scroll: &'a mut usize,
     pub(super) agent_scroll: &'a mut usize,
+    pub(super) agent_nav: &'a super::agent_nav::ClientAgentNav,
     pub(super) tab_scroll: &'a mut usize,
     pub(super) reveal_focused_workspace: &'a mut bool,
     pub(super) reveal_focused_tab: &'a mut bool,

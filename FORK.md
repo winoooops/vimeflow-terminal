@@ -85,6 +85,16 @@ Each snapshot agent carries an optional `telemetry` field holding the watcher's
 clients without it keep exchanging the upstream shape. The multi-machine
 aggregate agent list and the mobile layout keep upstream's token rows.
 
+Trace navigation on v0.9 (`src/client/shell/agent_nav.rs`) is client state
+only and never reaches the server. `keys.focus_agents` (default `prefix+a`)
+enters `ClientShellMode::Agents`: `j`/`k` move a card cursor without moving
+pane focus, `l` descends into that card's traces, `o`/enter opens the trace
+detail panel, `h` climbs one level, enter on a card focuses its pane, and
+`esc`/`q` leave. The card renderer exports a hit rect for every selectable
+trace row it draws, so a click selects a row and a second click opens it
+without re-deriving card geometry. The superseded `src/input/trace.rs` stub
+is removed.
+
 ## Removed paths and upstream merge policy
 
 `REMOVED_PATHS` is the machine-readable deletion registry. Each non-comment

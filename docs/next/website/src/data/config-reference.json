@@ -728,6 +728,12 @@
           "description": "Enter keyboard copy mode for the focused pane."
         },
         {
+          "key": "keys.focus_agents",
+          "type": "keybinding",
+          "default": "\"prefix+a\"",
+          "description": "Move keyboard focus into the agent cards: j/k move between cards, l descends into the card's traces, o or enter opens a trace, enter on a card focuses its pane, esc leaves."
+        },
+        {
           "key": "keys.focus_pane_left",
           "type": "keybinding",
           "default": "\"prefix+h\"",

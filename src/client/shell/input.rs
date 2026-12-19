@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 use crate::protocol::ClientPaneInputEvent;
 use crate::raw_input::RawInputEvent;
@@ -733,6 +734,10 @@ impl ClientShellState {
                 } else {
                     self.route_copy_mode_key(key, outcome);
                 }
+                None
+            }
+            ClientShellMode::Agents => {
+                self.route_agents_key(key, outcome);
                 None
             }
         }

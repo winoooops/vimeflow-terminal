@@ -1,6 +1,8 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use std::collections::{HashMap, HashSet, VecDeque};
 
 mod actions;
+mod agent_nav;
 mod agent_sidebar;
 mod aggregate_navigation;
 mod machine_diagnostics;
