@@ -55,6 +55,7 @@ pub(super) fn render_agent_panel(
     area: Rect,
     snapshot: &ClientShellSnapshot,
     config: &ClientShellConfig,
+    agent_nav: &super::agent_nav::ClientAgentNav,
     agent_scroll: &mut usize,
     hits: &mut ShellHitMap,
 ) {
@@ -69,7 +70,15 @@ pub(super) fn render_agent_panel(
     }
 
     if config.agents_view == crate::config::AgentsViewConfig::Cards {
-        render_agent_cards(buffer, area, snapshot, config, agent_scroll, hits);
+        render_agent_cards(
+            buffer,
+            area,
+            snapshot,
+            config,
+            agent_nav,
+            agent_scroll,
+            hits,
+        );
         return;
     }
 
@@ -382,26 +391,31 @@ pub(super) fn render_agent_row(
 /// One agent drawn as a watcher card (fork: `ui.sidebar.agents_view = "cards"`).
 pub(super) struct AgentCardRow {
     pub(super) pane_id: String,
+    /// Drawn highlighted: the keyboard cursor's card while navigating,
+    /// otherwise the focused pane's.
     pub(super) focused: bool,
     pub(super) card: crate::agent_cards::view::BuiltCard,
 }
 
-/// Agents the card view lists, plus how many seen-idle agents
-/// `agents_hide_idle` took out.
-pub(super) fn agent_card_rows(
-    snapshot: &ClientShellSnapshot,
+/// Agents the card view lists, in panel order, plus how many seen-idle agents
+/// `agents_hide_idle` took out. Keyboard navigation walks this same list.
+pub(super) fn card_agents<'a>(
+    snapshot: &'a ClientShellSnapshot,
     config: &ClientShellConfig,
-    width: u16,
-    body_height: u16,
-) -> (Vec<AgentCardRow>, usize) {
+) -> (Vec<&'a crate::protocol::ClientShellAgent>, usize) {
     let mut hidden = 0;
-    let rows = ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
+    let agents = ordered_agent_pane_ids(snapshot, config.agent_panel_sort)
         .into_iter()
         .filter_map(|pane_id| {
             let agent = snapshot
                 .agents
                 .iter()
                 .find(|agent| agent.pane_id == pane_id)?;
+            snapshot
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.workspace_id == agent.workspace_id)
+                .then_some(())?;
             // `Idle` is a finish the user has already seen; `Done` is not, so
             // it stays visible until they look.
             if config.agents_hide_idle
@@ -410,8 +424,23 @@ pub(super) fn agent_card_rows(
                 hidden += 1;
                 return None;
             }
-            agent_card_row(snapshot, agent, width, body_height)
+            Some(agent)
         })
+        .collect();
+    (agents, hidden)
+}
+
+pub(super) fn agent_card_rows(
+    snapshot: &ClientShellSnapshot,
+    config: &ClientShellConfig,
+    agent_nav: &super::agent_nav::ClientAgentNav,
+    width: u16,
+    body_height: u16,
+) -> (Vec<AgentCardRow>, usize) {
+    let (agents, hidden) = card_agents(snapshot, config);
+    let rows = agents
+        .into_iter()
+        .filter_map(|agent| agent_card_row(snapshot, agent, agent_nav, width, body_height))
         .collect();
     (rows, hidden)
 }
@@ -419,6 +448,7 @@ pub(super) fn agent_card_rows(
 fn agent_card_row(
     snapshot: &ClientShellSnapshot,
     agent: &crate::protocol::ClientShellAgent,
+    agent_nav: &super::agent_nav::ClientAgentNav,
     width: u16,
     body_height: u16,
 ) -> Option<AgentCardRow> {
@@ -445,6 +475,18 @@ fn agent_card_row(
         .as_deref()
         .or_else(|| pane.and_then(|pane| pane.label.as_deref()))
         .or(agent.terminal_title_stripped.as_deref());
+    // One card expands: the keyboard cursor's while navigating, otherwise the
+    // focused pane's. The rest stay compact so the panel keeps every agent in
+    // view.
+    let expanded = match agent_nav.card_cursor.as_deref() {
+        Some(cursor) => cursor == agent.pane_id,
+        None => agent.focused,
+    };
+    let trace_focus = agent_nav
+        .trace_focus
+        .as_ref()
+        .filter(|(pane_id, _)| expanded && *pane_id == agent.pane_id)
+        .map(|(_, id)| id.as_str());
     let card = crate::agent_cards::view::build_card(
         crate::agent_cards::view::CardInput {
             workspace: &workspace.label,
@@ -452,17 +494,15 @@ fn agent_card_row(
             task,
             state: agent.agent_status,
             telemetry: telemetry.as_ref(),
-            trace_focus: None,
+            trace_focus,
         },
         width,
         body_height,
-        // The focused pane's card expands; the rest stay compact so the
-        // panel keeps every agent in view.
-        agent.focused,
+        expanded,
     );
     Some(AgentCardRow {
         pane_id: agent.pane_id.clone(),
-        focused: agent.focused,
+        focused: expanded,
         card,
     })
 }
@@ -472,17 +512,25 @@ fn render_agent_cards(
     area: Rect,
     snapshot: &ClientShellSnapshot,
     config: &ClientShellConfig,
+    agent_nav: &super::agent_nav::ClientAgentNav,
     agent_scroll: &mut usize,
     hits: &mut ShellHitMap,
 ) {
+    hits.agent_cards = true;
     let body_height = area.height.saturating_sub(3);
-    let (rows, hidden) = agent_card_rows(snapshot, config, area.width, body_height);
+    let (rows, hidden) = agent_card_rows(snapshot, config, agent_nav, area.width, body_height);
     // The hidden-idle note takes the panel's last row, so the list ends above it.
     let list_area = if hidden > 0 && body_height > 1 {
         Rect::new(area.x, area.y, area.width, area.height - 1)
     } else {
         area
     };
+    keep_navigated_card_in_view(
+        &rows,
+        agent_nav,
+        list_area.height.saturating_sub(3),
+        agent_scroll,
+    );
     render_agent_list(
         buffer,
         list_area,
@@ -498,6 +546,18 @@ fn render_agent_cards(
         |row| row.card.lines.len(),
         |buffer, rect, row, hits| {
             hits.agents.push((rect, row.pane_id.clone()));
+            for (id, span) in &row.card.trace_spans {
+                let Ok(line) = u16::try_from(span.start) else {
+                    continue;
+                };
+                if line < rect.height {
+                    hits.agent_traces.push((
+                        Rect::new(rect.x, rect.y + line, rect.width, 1),
+                        row.pane_id.clone(),
+                        id.clone(),
+                    ));
+                }
+            }
             render_agent_card(buffer, rect, row, config);
         },
     );
@@ -513,6 +573,48 @@ fn render_agent_cards(
                 .add_modifier(Modifier::DIM),
         );
     }
+}
+
+/// Scrolls the panel so the card being navigated stays on screen, against
+/// this frame's card heights.
+///
+/// Descending makes a card grow to its whole ring, and the list draws a card
+/// only when it fits in the rows still left below it — so a card near the
+/// bottom would vanish exactly as the reader descends into it. With a trace
+/// selected the card is therefore anchored to the top, which gives it the full
+/// panel height that `build_card` already clips to.
+fn keep_navigated_card_in_view(
+    rows: &[AgentCardRow],
+    agent_nav: &super::agent_nav::ClientAgentNav,
+    body_height: u16,
+    agent_scroll: &mut usize,
+) {
+    let target_pane = agent_nav.card_cursor.as_deref().or_else(|| {
+        agent_nav
+            .trace_focus
+            .as_ref()
+            .map(|(pane, _)| pane.as_str())
+    });
+    let Some(target) = target_pane.and_then(|pane| rows.iter().position(|row| row.pane_id == pane))
+    else {
+        return;
+    };
+    if agent_nav.trace_focus.is_some() {
+        *agent_scroll = target;
+        return;
+    }
+    let heights = rows
+        .iter()
+        .map(|row| row.card.lines.len().clamp(1, u16::MAX as usize) as u16)
+        .collect::<Vec<_>>();
+    let gaps = vec![0; rows.len()];
+    *agent_scroll = super::scroll::list_scroll_start_to_reveal(
+        &heights,
+        &gaps,
+        body_height,
+        *agent_scroll,
+        target,
+    );
 }
 
 fn render_agent_card(

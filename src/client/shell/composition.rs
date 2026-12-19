@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 fn restore_mode_bar(
@@ -63,6 +64,7 @@ impl ClientShellState {
             remote_collapsed_groups: &self.remote_collapsed_groups,
             workspace_scroll: &mut self.workspace_scroll,
             agent_scroll: &mut self.agent_scroll,
+            agent_nav: &self.agent_nav,
             tab_scroll: &mut self.tab_scroll,
             reveal_focused_workspace: &mut self.reveal_focused_workspace,
             reveal_focused_tab: &mut self.reveal_focused_tab,
@@ -130,6 +132,7 @@ impl ClientShellState {
             Rect::new(0, 0, cols, rows),
             self.mode,
             None,
+            &self.agent_nav,
             self.endpoint_error.as_deref(),
             false,
             &self.config.keybinds,
@@ -159,6 +162,8 @@ impl ClientShellState {
             self.reveal_mobile_workspace = true;
         }
         self.last_composed_size = Some((cols, rows));
+        // Fork: drop agent-card navigation that names nothing in this snapshot.
+        self.reconcile_agent_nav();
         let valid_navigation_target = self.mode == ClientShellMode::Navigate
             && self
                 .navigate_workspace_id
@@ -219,6 +224,7 @@ impl ClientShellState {
                 remote_collapsed_groups: &self.remote_collapsed_groups,
                 workspace_scroll: &mut self.workspace_scroll,
                 agent_scroll: &mut self.agent_scroll,
+                agent_nav: &self.agent_nav,
                 tab_scroll: &mut self.tab_scroll,
                 reveal_focused_workspace: &mut self.reveal_focused_workspace,
                 reveal_focused_tab: &mut self.reveal_focused_tab,
@@ -235,6 +241,19 @@ impl ClientShellState {
                 workspace_drop_indicator_row,
             },
         );
+        // Fork: the agents mode cannot outlive the cards it navigates, and an
+        // open trace cannot outlive room to draw it.
+        self.hits.trace_panel_area = layout.pane_surface;
+        if (self.mode == ClientShellMode::Agents
+            && (!self.hits.agent_cards || self.hits.agent_body.is_empty()))
+            || (self.agent_nav.trace_panel.is_some()
+                && !super::agent_nav::trace_panel_fits(layout.pane_surface))
+        {
+            self.agent_nav = Default::default();
+            if self.mode == ClientShellMode::Agents {
+                self.mode = self.copy_or_terminal_mode();
+            }
+        }
         self.hits.panes = surface
             .panes
             .iter()
@@ -326,6 +345,7 @@ impl ClientShellState {
                 mode_bar_area,
                 self.mode,
                 self.copy_mode.as_ref(),
+                &self.agent_nav,
                 self.endpoint_error.as_deref(),
                 snapshot.update_available.is_some(),
                 &self.config.keybinds,
@@ -592,6 +612,18 @@ impl ClientShellState {
                     pixel_width: popup.pixel_width,
                     pixel_height: popup.pixel_height,
                 });
+            }
+        }
+        if let Some(panel) = self.agent_nav.trace_panel.as_ref() {
+            let mut composed = frame.to_ratatui_buffer()?;
+            if let Some(rect) = super::agent_nav::render_trace_detail(
+                &mut composed,
+                layout.pane_surface,
+                panel,
+                &self.config.palette,
+            ) {
+                occlusion.cover(rect);
+                frame.replace_from_ratatui_buffer_preserving_effects(&composed, None);
             }
         }
         if !layout.mobile_header.is_empty()

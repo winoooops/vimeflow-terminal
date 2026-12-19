@@ -100,6 +100,13 @@ pub(super) struct ShellHitMap {
     pub(super) popup: Option<PaneHit>,
     pub(super) pane_splits: Vec<PaneSplitHit>,
     pub(super) agents: Vec<(Rect, String)>,
+    /// Fork: selectable trace rows on the rendered cards, as
+    /// `(row, pane_id, toolUseId)`.
+    pub(super) agent_traces: Vec<(Rect, String, String)>,
+    /// Fork: the agents panel drew cards this frame.
+    pub(super) agent_cards: bool,
+    /// Fork: area the trace detail panel centres over.
+    pub(super) trace_panel_area: Rect,
     pub(super) endpoint_agents: Vec<(Rect, ClientEndpointId, String)>,
     pub(super) agent_body: Rect,
     pub(super) agent_scrollbar: Rect,
@@ -280,6 +287,10 @@ pub(super) enum ClientShellMode {
     Navigate,
     Resize,
     Copy,
+    /// Fork: keyboard navigation of the agent cards (`keys.focus_agents`).
+    /// Captures keys the way `Copy` does, because bare j/k/o would otherwise
+    /// reach the pane's agent.
+    Agents,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -890,6 +901,7 @@ pub(crate) struct ClientShellState {
     pub(super) remote_collapsed_groups: HashMap<ClientEndpointId, HashSet<String>>,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
+    pub(super) agent_nav: super::agent_nav::ClientAgentNav,
     pub(super) pending_agent_reveal: Option<(ClientEndpointId, String)>,
     pub(super) tab_scroll: usize,
     pub(super) mobile_switcher_scroll: usize,
@@ -1064,6 +1076,7 @@ impl ClientShellState {
             remote_collapsed_groups,
             workspace_scroll: 0,
             agent_scroll: 0,
+            agent_nav: Default::default(),
             pending_agent_reveal: None,
             tab_scroll: 0,
             mobile_switcher_scroll: 0,
