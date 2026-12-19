@@ -141,7 +141,8 @@ Fork-added files
 - src/agent_cards/
 - src/client/shell/agent_nav.rs
 - src/client/shell/tests/agent_cards.rs
-- src/ui/island.rs
+- src/client/shell/island.rs
+- src/client/shell/tests/tab_island.rs
 - src/title_sync/
 - README.ja.md
 

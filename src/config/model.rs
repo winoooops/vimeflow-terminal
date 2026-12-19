@@ -917,6 +917,63 @@ pub enum TabBarPositionConfig {
     Bottom,
 }
 
+/// Fork: how the desktop tab row is drawn. The island is the default; the
+/// upstream labeled bar stays reachable as `"classic"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TabBarStyleConfig {
+    #[default]
+    Island,
+    Classic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandPositionConfig {
+    #[default]
+    Center,
+    Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandDisplayConfig {
+    #[default]
+    Dots,
+    Numbers,
+    Labels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum IslandCapsConfig {
+    #[default]
+    Round,
+    Square,
+}
+
+/// Fork: `[ui.island]`, the tab island's presentation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct IslandConfig {
+    pub position: IslandPositionConfig,
+    pub display: IslandDisplayConfig,
+    pub caps: IslandCapsConfig,
+    /// Show the active tab's custom name beside its mark (dots and numbers).
+    pub active_title: bool,
+}
+
+impl Default for IslandConfig {
+    fn default() -> Self {
+        Self {
+            position: IslandPositionConfig::default(),
+            display: IslandDisplayConfig::default(),
+            caps: IslandCapsConfig::default(),
+            active_title: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PaneBordersConfig {
     #[default]
@@ -1021,6 +1078,10 @@ pub struct UiConfig {
     pub hide_tab_bar_when_single_tab: bool,
     /// Desktop tab row placement. Default: top.
     pub tab_bar_position: TabBarPositionConfig,
+    /// Fork: desktop tab row presentation. Default: island.
+    pub tab_bar_style: TabBarStyleConfig,
+    /// Fork: tab island presentation settings.
+    pub island: IslandConfig,
     /// Ordered entries shown at the right edge of the desktop tab row. Empty by default.
     pub tab_bar_right: Vec<TabBarRightEntryConfig>,
     /// Text inserted between visible right-side tab bar entries. Default: one space.
@@ -1258,6 +1319,8 @@ impl Default for UiConfig {
             show_agent_labels_on_pane_borders: false,
             hide_tab_bar_when_single_tab: false,
             tab_bar_position: TabBarPositionConfig::Top,
+            tab_bar_style: TabBarStyleConfig::Island,
+            island: IslandConfig::default(),
             tab_bar_right: Vec::new(),
             tab_bar_right_separator: " ".into(),
             window_title: super::window_title::default_window_title(),
@@ -2151,5 +2214,49 @@ scrollback_lines = 12345
 "#;
         let config: Config = toml::from_str(toml).unwrap();
         assert_eq!(config.advanced.scrollback_limit_bytes, 12345);
+    }
+
+    #[test]
+    fn island_config_defaults_when_absent() {
+        let config: Config = toml::from_str("").unwrap();
+
+        assert_eq!(config.ui.tab_bar_style, TabBarStyleConfig::Island);
+        assert_eq!(config.ui.island.position, IslandPositionConfig::Center);
+        assert_eq!(config.ui.island.display, IslandDisplayConfig::Dots);
+        assert_eq!(config.ui.island.caps, IslandCapsConfig::Round);
+        assert!(config.ui.island.active_title);
+        let island = toml::from_str::<Config>("[ui.island]\ndisplay = \"numbers\"\n")
+            .unwrap()
+            .ui
+            .island;
+        assert!(
+            island.active_title,
+            "a partial table keeps the other defaults"
+        );
+    }
+
+    #[test]
+    fn island_config_parses_every_key_and_rejects_unknown_values() {
+        let config: Config = toml::from_str(
+            r#"
+[ui]
+tab_bar_style = "classic"
+
+[ui.island]
+position = "left"
+display = "labels"
+caps = "square"
+active_title = false
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.ui.tab_bar_style, TabBarStyleConfig::Classic);
+        assert_eq!(config.ui.island.position, IslandPositionConfig::Left);
+        assert_eq!(config.ui.island.display, IslandDisplayConfig::Labels);
+        assert_eq!(config.ui.island.caps, IslandCapsConfig::Square);
+        assert!(!config.ui.island.active_title);
+        assert!(toml::from_str::<Config>("[ui]\ntab_bar_style = \"pill\"\n").is_err());
+        assert!(toml::from_str::<Config>("[ui.island]\ndisplay = \"icons\"\n").is_err());
     }
 }

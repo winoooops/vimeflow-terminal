@@ -22,6 +22,9 @@ pub(crate) struct ClientShellConfig {
     pub(super) mobile_width_threshold: u16,
     pub(super) tab_bar_position: TabBarPositionConfig,
     pub(super) hide_tab_bar_when_single_tab: bool,
+    /// Fork: `ui.tab_bar_style` and `[ui.island]`.
+    pub(super) tab_bar_style: crate::config::TabBarStyleConfig,
+    pub(super) island: crate::config::IslandConfig,
     pub(super) spaces: SpacesSidebarConfig,
     pub(super) agents: crate::config::AgentsSidebarConfig,
     pub(super) agent_panel_sort: crate::config::AgentPanelSortConfig,

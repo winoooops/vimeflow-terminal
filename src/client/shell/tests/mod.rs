@@ -8,6 +8,14 @@ use crate::protocol::{
 use crossterm::event::MouseEvent;
 mod text_editing;
 
+/// Fork: upstream's tab-bar tests assert the labeled strip, which the tab
+/// island replaces by default.
+pub(super) fn classic_tab_bar_config() -> Config {
+    let mut config = Config::default();
+    config.ui.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
+    config
+}
+
 pub(super) fn snapshot() -> ClientShellSnapshot {
     ClientShellSnapshot {
         boot_id: "boot-1".into(),
@@ -265,3 +273,4 @@ mod mobile;
 mod mouse_selection;
 mod popup_focus_projection;
 mod startup_overlays;
+mod tab_island;

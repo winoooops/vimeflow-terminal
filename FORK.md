@@ -95,6 +95,15 @@ trace row it draws, so a click selects a row and a second click opens it
 without re-deriving card geometry. The superseded `src/input/trace.rs` stub
 is removed.
 
+The tab island on v0.9 (`src/client/shell/island.rs`) is drawn by the client
+shell's tab row: `ui.tab_bar_style = "island"` (the default) dispatches there
+from `tabs.rs`, and `"classic"` keeps upstream's labeled strip. Island markers
+are pushed as ordinary tab hits, so clicking, right-clicking and dragging a
+marker reuse upstream's tab input path. This first slice ports the capsule:
+`[ui.island]` `position`, `display`, `caps` and `active_title`. Tab-switch
+motion and the notification bell, records and panel follow as separate PRs,
+with their config keys.
+
 ## Removed paths and upstream merge policy
 
 `REMOVED_PATHS` is the machine-readable deletion registry. Each non-comment

@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 use crate::input::TerminalKey;
 
@@ -65,6 +66,7 @@ fn plus_commands_survive_snapshots_and_reload_for_both_keybinding_sources() {
 #[test]
 fn shell_new_controls_use_the_same_client_action_routes_as_keybinds() {
     let mut config = Config::default();
+    config.ui.tab_bar_style = crate::config::TabBarStyleConfig::Classic;
     config.ui.prompt_new_workspace_name = false;
     config.ui.prompt_new_tab_name = true;
     let mut state = ClientShellState::new(ClientShellConfig::from_config(&config));
@@ -265,7 +267,7 @@ fn tab_bar_renders_endpoint_status_ellipses_and_clamps_to_useful_scroll() {
             agent_status: AgentStatus::Idle,
         });
     }
-    let mut config = ClientShellConfig::from_config(&Config::default());
+    let mut config = ClientShellConfig::from_config(&classic_tab_bar_config());
     config.mobile_width_threshold = 0;
     let mut state = ClientShellState::new(config);
     state.set_snapshot(Box::new(projected));
@@ -316,7 +318,8 @@ fn inactive_auto_named_tab_label_does_not_stack_terminal_faint() {
         focused: false,
         agent_status: AgentStatus::Idle,
     });
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut state =
+        ClientShellState::new(ClientShellConfig::from_config(&classic_tab_bar_config()));
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     let frame = state.compose(106, 20).expect("tab bar frame");

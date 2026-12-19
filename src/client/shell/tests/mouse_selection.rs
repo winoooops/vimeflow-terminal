@@ -1,3 +1,4 @@
+// Modified from herdr by the vimeflow project — see FORK.md
 use super::*;
 
 #[test]
@@ -1038,7 +1039,8 @@ fn tab_click_waits_for_release_and_drag_reorders_by_stable_id() {
         tab.focused = false;
         projected.tabs.push(tab);
     }
-    let mut state = ClientShellState::new(ClientShellConfig::from_config(&Config::default()));
+    let mut state =
+        ClientShellState::new(ClientShellConfig::from_config(&classic_tab_bar_config()));
     state.set_snapshot(Box::new(projected));
     state.set_pane_surface(surface());
     state.compose(106, 20).expect("three tabs");
